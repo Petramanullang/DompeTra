@@ -1,0 +1,23 @@
+{
+  "name": "Dompetku: rekap dan backup",
+  "nodes": [
+    { "id": "a1", "name": "Setiap hari 06.30", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [0, 0],
+      "parameters": { "rule": { "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 6, "triggerAtMinute": 30 }] } } },
+    { "id": "a2", "name": "Kirim rekap dan pengingat", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [260, 0],
+      "retryOnFail": true, "maxTries": 3, "waitBetweenTries": 5000,
+      "parameters": { "url": "https://GANTI-DENGAN-ALAMAT-WEBSITE/api/cron", "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": {} } },
+    { "id": "b1", "name": "Setiap Minggu 21.00", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [0, 220],
+      "parameters": { "rule": { "interval": [{ "field": "weeks", "weeksInterval": 1, "triggerAtDay": [0], "triggerAtHour": 21, "triggerAtMinute": 0 }] } } },
+    { "id": "b2", "name": "Unduh Excel", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [260, 220],
+      "retryOnFail": true, "maxTries": 3, "waitBetweenTries": 5000,
+      "parameters": { "url": "https://GANTI-DENGAN-ALAMAT-WEBSITE/api/ekspor", "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": { "response": { "response": { "responseFormat": "file" } } } } },
+    { "id": "b3", "name": "Simpan ke folder backup", "type": "n8n-nodes-base.readWriteFile", "typeVersion": 1, "position": [520, 220],
+      "parameters": { "operation": "write", "fileName": "=/home/node/.n8n-files/dompetku-{{ $now.toFormat('yyyy-MM-dd') }}.xlsx", "options": {} } }
+  ],
+  "connections": {
+    "Setiap hari 06.30": { "main": [[{ "node": "Kirim rekap dan pengingat", "type": "main", "index": 0 }]] },
+    "Setiap Minggu 21.00": { "main": [[{ "node": "Unduh Excel", "type": "main", "index": 0 }]] },
+    "Unduh Excel": { "main": [[{ "node": "Simpan ke folder backup", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Jakarta" }
+}

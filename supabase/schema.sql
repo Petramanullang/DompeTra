@@ -1,0 +1,310 @@
+-- Dompetku: jalankan seluruh isi berkas ini satu kali di Supabase > SQL Editor.
+-- Aman dijalankan ulang: tabel dan data yang sudah ada tidak dihapus.
+
+create table if not exists public.accounts (
+  id bigint generated always as identity primary key,
+  name text not null unique,
+  opening_balance bigint not null default 0,
+  aliases text[] not null default '{}',
+  sort int not null default 100,
+  archived boolean not null default false
+);
+
+create table if not exists public.categories (
+  id bigint generated always as identity primary key,
+  name text not null unique,
+  kind text not null check (kind in ('expense','income')),
+  keywords text[] not null default '{}',
+  monthly_limit bigint check (monthly_limit > 0),
+  sort int not null default 100
+);
+
+create table if not exists public.drafts (
+  id uuid primary key default gen_random_uuid(),
+  chat_id bigint not null,
+  message_id bigint,
+  payload jsonb not null,
+  status text not null default 'open' check (status in ('open','saved','cancelled')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.transactions (
+  id bigint generated always as identity primary key,
+  kind text not null check (kind in ('expense','income','transfer')),
+  amount bigint not null check (amount > 0),
+  occurred_on date not null,
+  category_id bigint references public.categories(id) on delete set null,
+  account_id bigint not null references public.accounts(id),
+  to_account_id bigint references public.accounts(id),
+  merchant text,
+  note text,
+  source text not null default 'web',
+  receipt jsonb,
+  file_id text,
+  file_unique_id text,
+  draft_id uuid references public.drafts(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check ((kind = 'transfer') = (to_account_id is not null)),
+  check (to_account_id is distinct from account_id)
+);
+create index if not exists transactions_date_idx on public.transactions (occurred_on desc, id desc);
+create index if not exists transactions_file_idx on public.transactions (file_unique_id);
+create index if not exists transactions_draft_idx on public.transactions (draft_id);
+
+create table if not exists public.receipt_items (
+  id bigint generated always as identity primary key,
+  transaction_id bigint not null references public.transactions(id) on delete cascade,
+  name text not null,
+  qty numeric not null default 1,
+  line_total bigint not null,
+  -- Bagian saya dari baris ini setelah tagihan dibagi per item, sebelum pajak dan diskon.
+  own_total bigint not null
+);
+create index if not exists receipt_items_tx_idx on public.receipt_items (transaction_id);
+
+-- they_owe = orang lain berutang kepada saya, i_owe = saya berutang.
+-- account_id kosong berarti tidak ada uang yang berpindah saat dicatat.
+create table if not exists public.debts (
+  id bigint generated always as identity primary key,
+  person text not null,
+  direction text not null check (direction in ('they_owe','i_owe')),
+  amount bigint not null check (amount > 0),
+  occurred_on date not null,
+  due_on date,
+  account_id bigint references public.accounts(id),
+  note text,
+  draft_id uuid references public.drafts(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists debts_draft_idx on public.debts (draft_id);
+
+create table if not exists public.debt_payments (
+  id bigint generated always as identity primary key,
+  debt_id bigint not null references public.debts(id) on delete cascade,
+  amount bigint not null check (amount > 0),
+  paid_on date not null,
+  account_id bigint references public.accounts(id),
+  draft_id uuid references public.drafts(id) on delete set null
+);
+create index if not exists debt_payments_debt_idx on public.debt_payments (debt_id);
+create index if not exists debt_payments_draft_idx on public.debt_payments (draft_id);
+
+create table if not exists public.telegram_updates (
+  update_id bigint primary key,
+  received_at timestamptz not null default now()
+);
+create table if not exists public.chat_state (
+  chat_id bigint primary key,
+  state jsonb not null,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.sent_log (
+  key text primary key,
+  sent_at timestamptz not null default now()
+);
+create table if not exists public.login_tokens (
+  hash text primary key,
+  expires_at timestamptz not null
+);
+
+create or replace view public.debt_status with (security_invoker = true) as
+  select d.*, coalesce(p.paid, 0)::bigint as paid, (d.amount - coalesce(p.paid, 0))::bigint as remaining
+  from public.debts d
+  left join (select debt_id, sum(amount) as paid from public.debt_payments group by debt_id) p on p.debt_id = d.id;
+
+create or replace view public.account_balances with (security_invoker = true) as
+  select a.id, a.name, a.opening_balance, a.aliases, a.sort, a.archived,
+    (a.opening_balance + coalesce(m.delta, 0))::bigint as balance
+  from public.accounts a
+  left join (
+    select account_id, sum(delta) as delta from (
+      select account_id, case when kind = 'income' then amount else -amount end as delta from public.transactions
+      union all
+      select to_account_id, amount from public.transactions where kind = 'transfer'
+      union all
+      select account_id, case when direction = 'i_owe' then amount else -amount end from public.debts where account_id is not null
+      union all
+      select p.account_id, case when d.direction = 'they_owe' then p.amount else -p.amount end
+        from public.debt_payments p join public.debts d on d.id = p.debt_id where p.account_id is not null
+    ) x group by account_id
+  ) m on m.account_id = a.id;
+
+-- Membayar utang mulai dari catatan paling lama.
+create or replace function public.pay_debt(
+  p_person text, p_direction text, p_amount bigint, p_account bigint, p_date date, p_draft uuid default null
+) returns bigint language plpgsql set search_path = '' as $$
+declare d record; v_left bigint := p_amount; v_pay bigint; v_open bigint;
+begin
+  if p_amount is null or p_amount <= 0 then raise exception 'NOMINAL_TIDAK_SAH'; end if;
+  perform 1 from public.debts where lower(person) = lower(p_person) and direction = p_direction order by id for update;
+  select coalesce(sum(remaining), 0) into v_open from public.debt_status
+    where lower(person) = lower(p_person) and direction = p_direction;
+  if p_amount > v_open then raise exception 'LEBIH_DARI_SISA:%', v_open; end if;
+  for d in select id, remaining from public.debt_status
+    where lower(person) = lower(p_person) and direction = p_direction and remaining > 0 order by occurred_on, id
+  loop
+    exit when v_left = 0;
+    v_pay := least(v_left, d.remaining);
+    insert into public.debt_payments (debt_id, amount, paid_on, account_id, draft_id)
+      values (d.id, v_pay, p_date, p_account, p_draft);
+    v_left := v_left - v_pay;
+  end loop;
+  return v_open - p_amount;
+end $$;
+
+-- Menyimpan draf secara utuh. Tombol yang ditekan dua kali tidak menggandakan data.
+create or replace function public.commit_draft(p_id uuid) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_row public.drafts; p jsonb; s jsonb; v_tx bigint; v_own bigint; v_split bigint := 0; v_left bigint;
+  v_acc bigint; v_date date;
+begin
+  select * into v_row from public.drafts where id = p_id for update;
+  if not found then raise exception 'DRAF_TIDAK_ADA'; end if;
+  if v_row.status <> 'open' then return jsonb_build_object('status', v_row.status, 'fresh', false); end if;
+  p := v_row.payload;
+  v_acc := (p->>'accountId')::bigint;
+  v_date := (p->>'date')::date;
+
+  if p->>'kind' = 'debt' then
+    insert into public.debts (person, direction, amount, occurred_on, due_on, account_id, note, draft_id)
+      values (p->>'person', p->>'direction', (p->>'amount')::bigint, v_date, (p->>'dueOn')::date, v_acc, p->>'note', p_id);
+  elsif p->>'kind' = 'debt_payment' then
+    v_left := public.pay_debt(p->>'person', p->>'direction', (p->>'amount')::bigint, v_acc, v_date, p_id);
+  else
+    for s in select * from jsonb_array_elements(coalesce(p->'splits', '[]'::jsonb)) loop
+      insert into public.debts (person, direction, amount, occurred_on, account_id, note, draft_id)
+        values (s->>'person', 'they_owe', (s->>'amount')::bigint, v_date, v_acc,
+          'Bagi tagihan ' || coalesce(p->>'merchant', p->>'note', ''), p_id);
+      v_split := v_split + (s->>'amount')::bigint;
+    end loop;
+    v_own := (p->>'amount')::bigint - v_split;
+    if v_own < 0 then raise exception 'BAGIAN_MELEBIHI_TOTAL'; end if;
+    if v_own > 0 then
+      insert into public.transactions (kind, amount, occurred_on, category_id, account_id, to_account_id,
+          merchant, note, source, receipt, file_id, file_unique_id, draft_id)
+        values (p->>'kind', v_own, v_date, (p->>'categoryId')::bigint, v_acc, (p->>'toAccountId')::bigint,
+          p->>'merchant', p->>'note', coalesce(p->>'source', 'text'), p->'receipt', p->>'fileId', p->>'fileUniqueId', p_id)
+        returning id into v_tx;
+      insert into public.receipt_items (transaction_id, name, qty, line_total, own_total)
+        select v_tx, i->>'name', coalesce((i->>'qty')::numeric, 1), (i->>'lineTotal')::bigint,
+          coalesce((i->>'ownTotal')::bigint, (i->>'lineTotal')::bigint)
+        from jsonb_array_elements(coalesce(p->'items', '[]'::jsonb)) i;
+    end if;
+  end if;
+  update public.drafts set status = 'saved' where id = p_id;
+  return jsonb_build_object('status', 'saved', 'fresh', true, 'transaction_id', v_tx, 'debt_left', v_left);
+end $$;
+
+create or replace function public.undo_draft(p_id uuid) returns text language plpgsql set search_path = '' as $$
+declare v_status text;
+begin
+  select status into v_status from public.drafts where id = p_id for update;
+  if v_status is distinct from 'saved' then return 'not_saved'; end if;
+  if exists (select 1 from public.debt_payments p join public.debts d on d.id = p.debt_id
+             where d.draft_id = p_id and p.draft_id is distinct from p_id) then
+    return 'has_payments';
+  end if;
+  delete from public.debt_payments where draft_id = p_id;
+  delete from public.debts where draft_id = p_id;
+  delete from public.transactions where draft_id = p_id;
+  update public.drafts set status = 'cancelled' where id = p_id;
+  return 'undone';
+end $$;
+
+create or replace function public.period_totals(p_from date, p_to date)
+returns table (income bigint, expense bigint, tx_count bigint) language sql stable set search_path = '' as $$
+  select coalesce(sum(amount) filter (where kind = 'income'), 0)::bigint,
+         coalesce(sum(amount) filter (where kind = 'expense'), 0)::bigint,
+         count(*) filter (where kind <> 'transfer')
+  from public.transactions where occurred_on between p_from and p_to;
+$$;
+
+create or replace function public.category_totals(p_from date, p_to date)
+returns table (category_id bigint, name text, kind text, monthly_limit bigint, total bigint, tx_count bigint)
+language sql stable set search_path = '' as $$
+  select c.id, coalesce(c.name, 'Tanpa kategori'), t.kind, c.monthly_limit, sum(t.amount)::bigint, count(*)
+  from public.transactions t left join public.categories c on c.id = t.category_id
+  where t.occurred_on between p_from and p_to and t.kind <> 'transfer'
+  group by c.id, c.name, t.kind, c.monthly_limit order by 5 desc;
+$$;
+
+create or replace function public.daily_expense(p_from date, p_to date)
+returns table (day date, total bigint) language sql stable set search_path = '' as $$
+  select occurred_on, sum(amount)::bigint from public.transactions
+  where kind = 'expense' and occurred_on between p_from and p_to group by 1 order by 1;
+$$;
+
+-- Dipakai tanya jawab. Bila kata kunci hanya cocok dengan item struk, yang dihitung
+-- adalah bagian item itu setelah pajak, diskon, dan pembagian tagihan.
+create or replace function public.search_transactions(
+  p_from date, p_to date, p_kind text default null, p_category bigint default null,
+  p_account bigint default null, p_keyword text default null
+) returns table (id bigint, occurred_on date, kind text, label text, category text, amount bigint)
+language sql stable set search_path = '' as $$
+  with base as (
+    select t.*, c.name as cname, ti.items_sum,
+      coalesce(p_keyword, '') = '' or strpos(lower(concat_ws(' ', t.merchant, t.note, c.name)), lower(p_keyword)) > 0 as direct
+    from public.transactions t
+    left join public.categories c on c.id = t.category_id
+    left join lateral (select sum(own_total) as items_sum from public.receipt_items r where r.transaction_id = t.id) ti on true
+    where t.occurred_on between p_from and p_to
+      and (p_kind is null or t.kind = p_kind)
+      and (p_category is null or t.category_id = p_category)
+      and (p_account is null or t.account_id = p_account or t.to_account_id = p_account)
+  )
+  select b.id, b.occurred_on, b.kind, coalesce(b.merchant, b.note, b.cname, 'Transaksi'), b.cname, b.amount
+  from base b where b.direct
+  union all
+  select b.id, b.occurred_on, b.kind, r.name || coalesce(' di ' || b.merchant, ''), b.cname,
+    round(r.own_total * b.amount::numeric / nullif(b.items_sum, 0))::bigint
+  from base b join public.receipt_items r on r.transaction_id = b.id
+  where not b.direct and strpos(lower(r.name), lower(p_keyword)) > 0 and b.items_sum > 0 and r.own_total <> 0
+  order by 2 desc, 1 desc;
+$$;
+
+-- Hanya server aplikasi (secret key) yang boleh mengakses data.
+do $$ declare t text; begin
+  foreach t in array array['accounts','categories','drafts','transactions','receipt_items','debts','debt_payments',
+    'telegram_updates','chat_state','sent_log','login_tokens'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to service_role', t);
+  end loop;
+  foreach t in array array['debt_status','account_balances'] loop
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select on public.%I to service_role', t);
+  end loop;
+  foreach t in array array['pay_debt(text,text,bigint,bigint,date,uuid)','commit_draft(uuid)','undo_draft(uuid)',
+    'period_totals(date,date)','category_totals(date,date)','daily_expense(date,date)',
+    'search_transactions(date,date,text,bigint,bigint,text)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', t);
+    execute format('grant execute on function public.%s to service_role', t);
+  end loop;
+end $$;
+grant usage on schema public to service_role;
+
+insert into public.accounts (name, aliases, sort) values
+  ('Tunai', '{cash,tunai,kontan}', 10),
+  ('Bank Jago', '{jago,qris,debit}', 20),
+  ('GoPay', '{gopay,go-pay}', 30),
+  ('DANA', '{dana}', 40),
+  ('Bibit', '{bibit,reksadana}', 50)
+on conflict (name) do nothing;
+
+insert into public.categories (name, kind, keywords, sort) values
+  ('Makan dan minum', 'expense', '{makan,minum,sarapan,kopi,nasi,ayam,bakso,mie,mi ayam,warteg,jajan,snack,roti,gofood,grabfood,shopeefood,teh,es,martabak,seblak,geprek,boba,resto,kafe}', 10),
+  ('Belanja harian', 'expense', '{belanja,indomaret,alfamart,sabun,sampo,odol,deterjen,galon,beras,telur,sayur,pasar,supermarket,minimarket}', 20),
+  ('Transportasi', 'expense', '{bensin,pertalite,pertamax,ojek,gojek,grab,gocar,goride,parkir,tol,krl,mrt,transjakarta,busway,kereta,bus,angkot,servis motor}', 30),
+  ('Kos dan tagihan', 'expense', '{kos,kost,kontrakan,listrik,air,token listrik,wifi,internet,pulsa,paket data,kuota}', 40),
+  ('Kuliah', 'expense', '{ukt,buku,fotokopi,print,ngeprint,jilid,alat tulis,modul,praktikum,seminar}', 50),
+  ('Langganan digital', 'expense', '{netflix,spotify,youtube premium,domain,hosting,vps,claude,chatgpt,icloud,google one}', 60),
+  ('Hiburan', 'expense', '{nonton,bioskop,game,steam,top up game,konser,liburan}', 70),
+  ('Kesehatan', 'expense', '{obat,apotek,dokter,klinik,vitamin}', 80),
+  ('Pakaian dan perawatan', 'expense', '{baju,celana,sepatu,jaket,cukur,potong rambut,laundry,skincare}', 90),
+  ('Donasi dan hadiah', 'expense', '{donasi,sedekah,persembahan,perpuluhan,kado,hadiah,sumbangan}', 100),
+  ('Lainnya', 'expense', '{}', 999),
+  ('Gaji dan honor', 'income', '{gaji,honor,upah,asisten lab}', 10),
+  ('Kiriman orang tua', 'income', '{kiriman,uang saku,uang bulanan}', 20),
+  ('Freelance', 'income', '{freelance,klien,proyek}', 30),
+  ('Pemasukan lain', 'income', '{bonus,cashback,refund,bunga,jual}', 999)
+on conflict (name) do nothing;

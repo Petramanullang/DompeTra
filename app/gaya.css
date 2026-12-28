@@ -1,0 +1,93 @@
+/* Warna diambil dari uang kertas rupiah: biru 50 ribu, merah 100 ribu, hijau 20 ribu. */
+:root {
+  --meja: #e4e9ee; --kertas: #ffffff; --tinta: #1d2440; --pudar: #59627c; --garis: #ccd4de;
+  --biru: #2f63b5; --merah: #b92a45; --hijau: #1e7350; --alas: #eef2f6; --di-atas-biru: #ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --meja: #12161f; --kertas: #1c2230; --tinta: #e8ecf4; --pudar: #a5afc4; --garis: #363f52;
+    --biru: #5b8de0; --merah: #f27f91; --hijau: #62c49a; --alas: #252c3c; --di-atas-biru: #0d1220;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--meja); color: var(--tinta); font: 16px/1.5 "Instrument Sans Variable", sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 1.75rem; line-height: 1.2; font-weight: 650; letter-spacing: -.015em; }
+h2 { font-size: 1.125rem; line-height: 1.3; font-weight: 650; }
+a { color: var(--biru); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--biru); outline-offset: 2px; }
+.pudar { color: var(--pudar); }
+.masuk { color: var(--hijau); } .lewat { color: var(--merah); }
+
+.atas { display: flex; align-items: center; gap: 1.75rem; padding: .85rem 1.5rem; max-width: 1160px; margin: auto; }
+.atas > a { font-weight: 700; font-size: 1.125rem; color: var(--tinta); text-decoration: none; }
+.atas nav { display: flex; gap: 1.25rem; overflow-x: auto; flex: 1; scrollbar-width: none; }
+.atas nav a { color: var(--pudar); text-decoration: none; padding: .55rem 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+.atas nav a:hover, .atas nav a[aria-current] { color: var(--tinta); } .atas nav a[aria-current] { border-color: var(--biru); }
+main { max-width: 1160px; margin: auto; padding: 1rem 1.5rem 5rem; }
+.kepala { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+.baris { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+
+.beranda { display: grid; grid-template-columns: minmax(0, 390px) minmax(0, 1fr); gap: 3rem; align-items: start; }
+.isi { display: grid; gap: 2.5rem; min-width: 0; }
+
+/* Struk bulanan: tepi bawahnya bergerigi seperti kertas yang disobek dari mesin kasir. */
+.struk { background: var(--kertas); padding: 1.75rem 1.5rem 2.75rem; font-stretch: 82%;
+  --g: 8px; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / calc(2 * var(--g)) 51% repeat-x, linear-gradient(#000 0 0) top / 100% 50% no-repeat; }
+.struk header { text-align: center; padding-bottom: 1.1rem; }
+.struk dl, .struk ul { margin: 0; padding: 0; list-style: none; }
+.struk .sekat { border-top: 1.5px dashed var(--garis); margin: 1rem 0; }
+.pasang { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; }
+.pasang > :last-child { white-space: nowrap; margin: 0; }
+.pasang > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.struk a.pasang { color: inherit; text-decoration: none; } .struk a.pasang:hover > :first-child { text-decoration: underline; }
+.struk .total { align-items: baseline; font-weight: 700; font-size: 1.05rem; } .struk .total > :last-child { font-size: 2rem; line-height: 1.15; letter-spacing: -.02em; }
+.struk .total dd, .pasang dd { margin: 0; }
+.pakai { height: 5px; background: var(--alas); margin: .1rem 0 .15rem; } .pakai i { display: block; height: 100%; background: var(--biru); } .pakai.penuh i { background: var(--merah); }
+.kecil { font-size: .875rem; }
+
+.lembar { background: var(--kertas); padding: 1.25rem 1.5rem; }
+.lembar + .lembar { margin-top: 1.5rem; }
+.dompet { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 1rem 1.5rem; margin-top: .75rem; }
+.dompet strong { display: block; font-size: 1.125rem; font-weight: 600; }
+
+.grafik { position: relative; margin-top: 2.75rem; padding-left: 3.6rem; }
+.grafik .bidang { position: relative; height: 180px; border-bottom: 1px solid var(--garis); display: flex; }
+.grafik .skala { position: absolute; left: 0; right: 0; border-top: 1px solid var(--garis); }
+.grafik .skala span { position: absolute; right: 100%; margin-right: .6rem; transform: translateY(-50%); font-size: .8125rem; color: var(--pudar); white-space: nowrap; }
+.grafik .hari { flex: 1; min-width: 0; position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: center; background: none; border: 0; padding: 0; border-radius: 0; min-height: 0; cursor: default; }
+.grafik .hari i { width: calc(100% - 2px); max-width: 22px; background: var(--biru); border-radius: 4px 4px 0 0; } .grafik .hari:hover i, .grafik .hari:focus-visible i { filter: brightness(1.18); }
+.grafik .sumbu { display: flex; font-size: .8125rem; color: var(--pudar); padding-top: .35rem; } .grafik .sumbu span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
+.keterangan { position: absolute; z-index: 2; bottom: calc(100% + 6px); background: var(--tinta); color: var(--kertas); padding: .35rem .6rem; font-size: .875rem; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
+.grafik .hari:nth-last-child(-n+5) .keterangan { transform: translateX(-88%); } .grafik .hari:nth-child(-n+5) .keterangan { transform: translateX(-12%); }
+
+.daftar { list-style: none; margin: 0; padding: 0; }
+.daftar h3 { margin: 0; padding: 1.1rem 0 .3rem; font-size: .9375rem; font-weight: 500; color: var(--pudar); }
+.daftar a, .daftar .satu { display: flex; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-top: 1px solid var(--garis); color: inherit; text-decoration: none; }
+.daftar a:hover strong { text-decoration: underline; } .daftar strong { font-weight: 550; display: block; overflow-wrap: anywhere; } .daftar .uang { white-space: nowrap; font-weight: 550; }
+
+label { display: grid; gap: .3rem; font-size: .9375rem; font-weight: 550; min-width: 0; }
+input, select { font: inherit; font-weight: 400; color: inherit; background: var(--kertas); border: 1px solid var(--pudar); border-radius: 3px; padding: .5rem .65rem; width: 100%; min-height: 2.75rem; min-width: 0; }
+input[type="checkbox"] { width: 1.25rem; min-height: 1.25rem; height: 1.25rem; } label.centang { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
+button, .tombol { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.1rem; border-radius: 3px; border: 1px solid var(--biru); background: var(--biru); color: var(--di-atas-biru); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+button:hover, .tombol:hover { filter: brightness(1.08); } button:disabled { opacity: .6; cursor: wait; }
+.sekunder { background: transparent; color: var(--tinta); border-color: var(--pudar); } .hapus { background: transparent; color: var(--merah); border-color: var(--merah); }
+.formulir { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; align-items: end; margin-top: .9rem; }
+.formulir .penuh { grid-column: 1 / -1; } .pesan { min-height: 1.5rem; }
+.saring { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: .75rem; align-items: end; margin-bottom: 1rem; }
+.dua { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 2.5rem; align-items: start; }
+.foto { width: 100%; display: block; margin-top: 1rem; }
+details { border-top: 1px solid var(--garis); } summary { padding: .7rem 0; cursor: pointer; min-height: 2.75rem; } details[open] { padding-bottom: 1.25rem; }
+summary .pasang { display: inline-flex; width: calc(100% - 1.5rem); padding: 0; vertical-align: top; }
+.tengah { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; } .tengah .struk { width: min(100%, 390px); display: grid; gap: 1rem; font-stretch: 100%; }
+code { font: inherit; font-weight: 600; background: var(--alas); padding: .05rem .35rem; }
+
+@media (max-width: 900px) {
+  .beranda, .dua { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .saring { grid-template-columns: repeat(2, minmax(0, 1fr)); } .saring button { grid-column: 1 / -1; }
+  .atas { flex-wrap: wrap; gap: 0 1rem; padding-inline: 1rem; } .atas nav { order: 3; flex-basis: 100%; gap: .7rem; font-size: .875rem; } .atas form { margin-left: auto; }
+  main { padding-inline: 1rem; } .lembar { padding-inline: 1rem; }
+}
+@media (prefers-reduced-motion: no-preference) { button, .tombol { transition: filter .12s; } }
