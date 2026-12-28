@@ -1,36 +1,35 @@
-import { Formulir, TombolHapus } from "@/components/klien";
-import { semuaDompet, utangTerbuka } from "@/lib/db";
+import { Ikon } from "@/components/ikon";
+import { IsianBayar, IsianUbahBayar, IsianUtang, Laci, type Bayar } from "@/components/klien";
+import { ambilSemua, db, semuaDompet } from "@/lib/db";
 import { kelompokUtang } from "@/lib/laporan";
 import { wajibMasuk } from "@/lib/masuk";
+import type { Utang } from "@/lib/tipe";
 import { rupiah } from "@/lib/uang";
 import { hariIni, tulisTanggal } from "@/lib/waktu";
-import { bayarUtang, hapusUtang, tambahUtang } from "../aksi";
 
 export const metadata = { title: "Utang" };
 export default async function Halaman() {
   await wajibMasuk();
-  const [utang, semua] = await Promise.all([utangTerbuka(), semuaDompet()]);
+  const [semua, bayar, dompet] = await Promise.all([
+    ambilSemua<Utang>((a, b) => db().from("debt_status").select("*").order("occurred_on").order("id").range(a, b)),
+    ambilSemua<Bayar>((a, b) => db().from("debt_payments").select("*").order("paid_on").order("id").range(a, b)), semuaDompet(),
+  ]);
   const kini = hariIni();
-  const dompet = <label>Dompet<select name="account_id">{semua.filter((d) => !d.archived).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}<option value="">Tanpa uang berpindah</option></select></label>;
-  const orang = kelompokUtang(utang);
+  const orang = kelompokUtang(semua);
+  const catatan = (daftar: Utang[]) => <div className="daftar">{daftar.flatMap((u) => [
+    <Laci key={u.id} judul="Ubah utang" kelas="polos satu" pemicu={<><span><strong>{u.note ?? "Tanpa catatan"}</strong><span className="pudar kecil">{tulisTanggal(u.occurred_on)}{u.due_on && `, jatuh tempo ${tulisTanggal(u.due_on)}`}</span></span><span className="uang">{rupiah(u.amount)}</span></>}><IsianUtang u={u} dompet={dompet} hariIni={kini} /></Laci>,
+    ...bayar.filter((b) => b.debt_id === u.id).map((b) => <Laci key={`b${b.id}`} judul="Ubah pembayaran" kelas="polos satu" pemicu={<><span className="pudar kecil">Dibayar {tulisTanggal(b.paid_on)}</span><span className="uang masuk">-{rupiah(b.amount)}</span></>}><IsianUbahBayar b={b} dompet={dompet} hariIni={kini} /></Laci>),
+  ])}</div>;
   return <>
-    <div className="kepala"><h1>Utang dan piutang</h1></div>
-    {([["they_owe", "Berutang kepada saya"], ["i_owe", "Utang saya"]] as const).map(([arah, judul]) => {
-      const isi = orang.filter((o) => o.direction === arah);
-      return <section className="lembar" key={arah}><div className="pasang"><h2>{judul}</h2><strong>{rupiah(isi.reduce((a, o) => a + o.remaining, 0))}</strong></div>
-        {!isi.length && <p className="pudar">Tidak ada yang belum lunas.</p>}
-        {isi.map((o) => <details key={o.person}><summary><span className="pasang"><span>{o.person}{o.due && <span className={o.due < kini ? "lewat" : "pudar"}>, jatuh tempo {tulisTanggal(o.due)}</span>}</span><strong>{rupiah(o.remaining)}</strong></span></summary>
-          <div className="daftar">{utang.filter((u) => u.direction === arah && u.person.toLowerCase() === o.person.toLowerCase()).map((u) => <div className="satu" key={u.id}>
-            <span><strong>{u.note ?? "Tanpa catatan"}</strong><span className="pudar kecil">{tulisTanggal(u.occurred_on)}{u.paid > 0 && `, sudah dibayar ${rupiah(u.paid)} dari ${rupiah(u.amount)}`}</span></span>
-            <span className="baris"><span className="uang">{rupiah(u.remaining)}</span><TombolHapus aksi={hapusUtang} id={u.id} tanya={`Hapus catatan utang ${rupiah(u.amount)} beserta riwayat pembayarannya? Data ini tidak bisa dikembalikan.`} /></span></div>)}</div>
-          <Formulir aksi={bayarUtang} tombol="Catat pembayaran" sekunder><input type="hidden" name="person" value={o.person} /><input type="hidden" name="direction" value={arah} />
-            <label>Jumlah dibayar<input name="amount" required defaultValue={rupiah(o.remaining)} /></label>{dompet}</Formulir></details>)}
-      </section>;
-    })}
-    <section className="lembar"><h2>Catat utang baru</h2><Formulir aksi={tambahUtang} tombol="Simpan">
-      <label>Jenis<select name="direction"><option value="they_owe">Orang lain berutang kepada saya</option><option value="i_owe">Saya berutang</option></select></label>
-      <label>Nama<input name="person" required maxLength={60} /></label><label>Jumlah<input name="amount" required placeholder="50rb" /></label>
-      <label>Tanggal<input type="date" name="occurred_on" required defaultValue={kini} max={kini} /></label><label>Jatuh tempo<input type="date" name="due_on" /></label>{dompet}
-      <label>Catatan<input name="note" maxLength={300} /></label></Formulir></section>
+    <div className="kepala"><h1>Utang dan piutang</h1><Laci judul="Catat utang" kelas="" pemicu={<><Ikon nama="tambah" />Catat utang</>}><IsianUtang dompet={dompet} hariIni={kini} /></Laci></div>
+    <div className="kolom">{([["they_owe", "Berutang kepada saya"], ["i_owe", "Utang saya"]] as const).map(([arah, judul]) => {
+      const milik = orang.filter((o) => o.direction === arah), terbuka = milik.filter((o) => o.remaining > 0), lunas = milik.filter((o) => o.remaining === 0);
+      const punya = (n: string) => semua.filter((u) => u.direction === arah && u.person.toLowerCase() === n.toLowerCase());
+      return <section key={arah}><p className="pudar">{judul}</p><p style={{ fontSize: "2.25rem", letterSpacing: "-.035em", lineHeight: 1.2, marginBottom: "1rem" }}>{rupiah(terbuka.reduce((a, o) => a + o.remaining, 0))}</p>
+        <div className="daftar">{!terbuka.length && <p className="pudar">Tidak ada yang belum lunas.</p>}
+          {terbuka.map((o) => { const due = punya(o.person).filter((u) => u.remaining > 0 && u.due_on).map((u) => u.due_on!).sort()[0]; return <details key={o.person}><summary className="satu"><span><strong><Ikon nama="kanan" className="panah" />{o.person}</strong>{due && <span className={`kecil ${due < kini ? "lewat" : "pudar"}`}>Jatuh tempo {tulisTanggal(due)}</span>}</span><span className="uang">{rupiah(o.remaining)}</span></summary>
+            {catatan(punya(o.person))}<div style={{ marginBottom: "1.25rem" }}><Laci judul={`Pembayaran ${o.person}`} pemicu="Catat pembayaran"><IsianBayar orang={o.person} arah={arah} sisa={o.remaining} dompet={dompet} /></Laci></div></details>; })}
+          {lunas.map((o) => <details key={o.person}><summary className="satu pudar"><span><Ikon nama="kanan" className="panah" />{o.person}</span><span>Lunas</span></summary>{catatan(punya(o.person))}</details>)}</div></section>;
+    })}</div>
   </>;
 }

@@ -1,36 +1,75 @@
 import Link from "next/link";
 import { DaftarTransaksi } from "@/components/daftar";
-import { semuaDompet, semuaKategori } from "@/lib/db";
+import { IsianItem, IsianTransaksi, Laci, type BarisItem } from "@/components/klien";
+import { Ikon } from "@/components/ikon";
+import { ambil, db, semuaDompet, semuaKategori } from "@/lib/db";
 import { cariTransaksi } from "@/lib/laporan";
 import { wajibMasuk } from "@/lib/masuk";
-import { rupiah } from "@/lib/uang";
-import { bulanSah, hariIni, rentangBulan } from "@/lib/waktu";
+import type { Transaksi } from "@/lib/tipe";
+import { angka, rupiah } from "@/lib/uang";
+import { bulanSah, hariIni, rentangBulan, tulisHari } from "@/lib/waktu";
 
 export const metadata = { title: "Transaksi" };
+const JENIS = { expense: "Pengeluaran", income: "Pemasukan", transfer: "Pindah dana" } as const;
+const SUMBER: Record<string, string> = { photo: "Foto di Telegram", text: "Teks di Telegram", web: "Website" };
 
-export default async function Halaman({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function Halaman({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await wajibMasuk();
-  const s = await searchParams;
-  const kini = hariIni().slice(0, 7);
-  const ym = bulanSah(s.bulan) ? s.bulan : kini;
-  const id = (v?: string) => (v && /^\d{1,15}$/.test(v) ? Number(v) : null);
-  const cari = typeof s.cari === "string" ? s.cari.trim().slice(0, 60) : "";
+  const mentah = await searchParams;
+  const s = Object.fromEntries(["bulan", "jenis", "kategori", "dompet", "cari", "id"].flatMap((k) => (typeof mentah[k] === "string" && mentah[k] ? [[k, mentah[k] as string]] : []))) as Record<string, string | undefined>;
+  const kini = hariIni();
+  const ym = bulanSah(s.bulan) ? s.bulan : kini.slice(0, 7);
+  const nomor = (v?: string) => (v && /^\d{1,15}$/.test(v) ? Number(v) : null);
+  const jenis = s.jenis && s.jenis in JENIS ? s.jenis : "";
+  const cari = s.cari?.trim().slice(0, 60) ?? "";
+  const id = nomor(s.id);
   const { dari, sampai } = rentangBulan(ym);
-  const [dompet, kategori, data] = await Promise.all([semuaDompet(), semuaKategori(),
-    cariTransaksi(dari, sampai, { category: id(s.kategori), account: id(s.dompet), keyword: cari || null })]);
-  const jumlah = (k: string) => data.filter((t) => t.kind === k).reduce((a, t) => a + t.amount, 0);
+  const [dompet, kategori, data, t, item] = await Promise.all([
+    semuaDompet(), semuaKategori(),
+    cariTransaksi(dari, sampai, { kind: jenis || null, category: nomor(s.kategori), account: nomor(s.dompet), keyword: cari || null }),
+    id ? ambil<Transaksi | null>(db().from("transactions").select("*").eq("id", id).maybeSingle()) : null,
+    id ? ambil<BarisItem[]>(db().from("receipt_items").select("id,name,qty,line_total").eq("transaction_id", id).order("id")) : [],
+  ]);
+  const jumlah = (k: string) => data.filter((x) => x.kind === k).reduce((a, x) => a + x.amount, 0);
+  const alamat = (pilih?: number) => {
+    const q = new URLSearchParams({ bulan: ym });
+    for (const [k, v] of [["jenis", jenis], ["kategori", s.kategori], ["dompet", s.dompet], ["cari", cari]] as const) if (v) q.set(k, v);
+    if (pilih) q.set("id", String(pilih));
+    return `/transaksi?${q}`;
+  };
+  const nd = (x: number | null) => dompet.find((d) => d.id === x)?.name ?? "";
+  const r = t?.receipt;
+  const rujukan = { dompet, kategori, hariIni: kini };
+  const { id: _id, ...saringan } = s;
+
   return <>
-    <div className="kepala"><h1>Transaksi</h1><Link className="tombol" href="/transaksi/baru">Catat transaksi</Link></div>
-    <form className="saring" key={JSON.stringify(s)}>
-      <label>Bulan<input type="month" name="bulan" defaultValue={ym} max={kini} /></label>
-      <label>Kategori<select name="kategori" defaultValue={s.kategori ?? ""}><option value="">Semua</option>{kategori.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>
-      <label>Dompet<select name="dompet" defaultValue={s.dompet ?? ""}><option value="">Semua</option>{dompet.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-      <label>Toko, catatan, atau item<input name="cari" defaultValue={cari} /></label>
-      <button className="sekunder">Terapkan</button>
-    </form>
-    <div className="lembar">
-      {data.length ? <><p>Keluar <strong>{rupiah(jumlah("expense"))}</strong>, masuk <strong>{rupiah(jumlah("income"))}</strong></p><DaftarTransaksi data={data} /></>
-        : <p>Tidak ada transaksi yang cocok. Ubah saringan di atas, atau catat transaksi baru.</p>}
+    <div className="kepala"><h1>Transaksi</h1><Laci judul="Tambah transaksi" kelas="lebar" pemicu={<><Ikon nama="tambah" />Tambah transaksi</>}><IsianTransaksi {...rujukan} /></Laci></div>
+    <div className={`induk ${t ? "ada" : ""}`}>
+      <div className="kiri">
+        <form className="saring" key={JSON.stringify(saringan)}>
+          <label>Bulan<input type="month" name="bulan" defaultValue={ym} max={kini.slice(0, 7)} /></label>
+          <label>Jenis<select name="jenis" defaultValue={jenis}><option value="">Semua</option>{Object.entries(JENIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Kategori<select name="kategori" defaultValue={s.kategori ?? ""}><option value="">Semua</option>{kategori.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>
+          <label>Dompet<select name="dompet" defaultValue={s.dompet ?? ""}><option value="">Semua</option>{dompet.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Cari<input name="cari" placeholder="Toko atau item" defaultValue={cari} /></label><button className="sekunder">Terapkan</button>
+        </form>
+        {data.length ? <><p>Keluar <strong>{rupiah(jumlah("expense"))}</strong>, masuk <strong>{rupiah(jumlah("income"))}</strong></p><DaftarTransaksi data={data} tautan={alamat} terpilih={id} /></>
+          : <p className="pudar">Tidak ada transaksi yang cocok. Ubah saringan di atas, atau tambahkan transaksi baru.</p>}
+      </div>
+      {t ? <section className="rinci" aria-label="Rincian transaksi">
+        <Link className="tombol sekunder kembali" href={alamat()}><Ikon nama="kiri" />Kembali</Link>
+        <h2>{t.merchant ?? t.note ?? (t.kind === "transfer" ? "Pindah dana" : "Transaksi")}</h2><p className="besar">{t.kind === "income" ? "+" : ""}{rupiah(t.amount)}</p>
+        <dl>{([["Jenis", JENIS[t.kind]], ["Tanggal", tulisHari(t.occurred_on)], ["Dompet", t.kind === "transfer" ? `${nd(t.account_id)} ke ${nd(t.to_account_id)}` : nd(t.account_id)],
+          ["Kategori", t.kind === "transfer" ? "" : (kategori.find((k) => k.id === t.category_id)?.name ?? "Tanpa kategori")], ["Catatan", t.merchant ? t.note : ""], ["Dicatat lewat", SUMBER[t.source] ?? t.source]] as const)
+          .filter(([, v]) => v).map(([n, v]) => <div className="apit" key={n}><dt className="pudar">{n}</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{v}</dd></div>)}</dl>
+        {item.length > 0 && <><div className="sekat" />{item.map((i) => <div className="apit" key={i.id}><span>{i.name}{Number(i.qty) !== 1 && <span className="pudar"> x{String(i.qty).replace(".", ",")}</span>}</span><span>{angka(i.line_total)}</span></div>)}</>}
+        {r && ([["Diskon", -r.discount], ["Pajak", r.tax], ["Layanan", r.service], ["Lain-lain", r.other]] as const).filter(([, v]) => v).map(([n, v]) => <div className="apit pudar" key={n}><span>{n}</span><span>{angka(v)}</span></div>)}
+        {r?.total ? <><div className="sekat" /><div className="apit"><strong>Total struk</strong><strong>{rupiah(r.total)}</strong></div>{r.total !== t.amount && <div className="apit"><span>Tercatat untuk saya</span><strong>{rupiah(t.amount)}</strong></div>}
+          {r.bisaDicek && r.selisih !== 0 && <p className="lewat kecil">Jumlah item berbeda {rupiah(Math.abs(r.selisih))} dari total struk.</p>}</> : null}
+        <div className="baris"><Laci judul="Ubah transaksi" kelas="utama" pemicu="Ubah atau hapus"><IsianTransaksi t={t} {...rujukan} /></Laci>
+          {t.kind !== "transfer" && <Laci judul="Item struk" pemicu={item.length ? "Ubah item" : "Tambah item"}><IsianItem transaksi={t.id} item={item} /></Laci>}
+          {t.file_id && <a className="tombol sekunder" href={`/api/foto/${t.id}`} target="_blank" rel="noreferrer">Lihat foto</a>}</div>
+      </section> : <aside className="rinci"><h2>Belum ada yang dipilih</h2><p className="pudar" style={{ marginTop: ".4rem" }}>{id ? "Transaksi itu sudah tidak ada." : "Pilih satu transaksi untuk melihat item struknya, mengubah, atau menghapusnya."}</p></aside>}
     </div>
   </>;
 }

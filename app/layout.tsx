@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/instrument-sans/wdth.css";
+import { cookies } from "next/headers";
+import "@fontsource-variable/plus-jakarta-sans/index.css";
 import "./gaya.css";
 
 export const metadata: Metadata = { title: { default: "Dompetku", template: "%s | Dompetku" }, description: "Catatan keuangan pribadi", robots: { index: false } };
-export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#E4E9EE" }, { media: "(prefers-color-scheme: dark)", color: "#12161F" }] };
+export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#e9edfc" }, { media: "(prefers-color-scheme: dark)", color: "#18181c" }] };
 
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="id"><body>{children}</body></html>;
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  // Dibaca di server supaya halaman tidak berkedip saat dibuka. Kosong berarti ikut perangkat.
+  const tema = (await cookies()).get("tema")?.value;
+  return <html lang="id" data-tema={tema === "gelap" || tema === "terang" ? tema : undefined}><body>{children}</body></html>;
 }

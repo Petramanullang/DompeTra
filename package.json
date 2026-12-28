@@ -16,7 +16,7 @@
     "buat-rahasia": "node scripts/buat-rahasia.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
     "@supabase/supabase-js": "^2.121.0",
     "next": "^16.5.3",
     "react": "^19.3.1",

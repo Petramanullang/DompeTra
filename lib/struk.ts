@@ -12,7 +12,7 @@ export function cekStruk(s: AngkaStruk): RincianStruk {
   if (s.items.length === 0) return { ...dasar, selisih: 0, bisaDicek: false };
   const pakaiPajak = s.total - (jumlah - s.discount + s.tax + s.service + s.other);
   const pajakTermasuk = s.total - (jumlah - s.discount + s.service + s.other);
-  if (s.tax && Math.abs(pajakTermasuk) < Math.abs(pakaiPajak)) {
+  if (s.tax && Math.abs(pajakTermasuk) <= 100 && Math.abs(pajakTermasuk) < Math.abs(pakaiPajak)) {
     return { ...dasar, tax: 0, selisih: pajakTermasuk, bisaDicek: true };
   }
   return { ...dasar, selisih: pakaiPajak, bisaDicek: true };

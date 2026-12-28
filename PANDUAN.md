@@ -81,8 +81,8 @@ Setiap baris harus berawalan OK. Baris GAGAL menyebut penyebabnya.
 ## 7. Pengaturan awal
 
 1. Kirim `/web` ke bot dan buka tautannya. Tautan berlaku 10 menit dan sekali pakai. Setelah itu kamu tetap masuk selama 30 hari di perangkat tersebut.
-2. Buka Pengaturan. Isi saldo awal setiap dompet, dan ubah daftarnya sesuai dompet kamu. Kantong Jago bisa dibuat sebagai dompet sendiri, misalnya `Jago Makan`.
-3. Buka Anggaran dan isi batas bulanan.
+2. Buka halaman Dompet. Isi saldo awal setiap dompet, dan ubah daftarnya sesuai dompet kamu. Kantong Jago bisa dibuat sebagai dompet sendiri, misalnya `Jago Makan`.
+3. Buka halaman Kategori, pilih kategori, lalu isi anggaran per bulan.
 4. Kirim satu foto struk ke bot. Periksa hasilnya, lalu tekan Simpan.
 
 ## 8. n8n (opsional)

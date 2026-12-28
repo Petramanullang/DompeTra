@@ -286,6 +286,7 @@ grant usage on schema public to service_role;
 insert into public.accounts (name, aliases, sort) values
   ('Tunai', '{cash,tunai,kontan}', 10),
   ('Bank Jago', '{jago,qris,debit}', 20),
+  ('SeaBank', '{seabank,sea bank}', 25),
   ('GoPay', '{gopay,go-pay}', 30),
   ('DANA', '{dana}', 40),
   ('Bibit', '{bibit,reksadana}', 50)

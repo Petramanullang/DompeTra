@@ -20,13 +20,13 @@ export default async function Masuk({ searchParams }: { searchParams: Promise<{ 
   if (await sudahMasuk()) redirect("/");
   // Token baru dipakai setelah tombol ditekan, supaya pratinjau tautan tidak menghabiskannya.
   return (
-    <div className="tengah"><div className="struk">
+    <div className="masuk-hal">
       <h1>Dompetku</h1>
       {typeof t === "string" && t ? (
         <form action={masuk}><input type="hidden" name="token" value={t} /><button>Masuk di perangkat ini</button></form>
       ) : (
         <p>{gagal ? "Tautan ini sudah dipakai atau kedaluwarsa. Minta yang baru: kirim" : "Untuk masuk, kirim"} <code>/web</code> ke bot Telegram kamu, lalu buka tautan yang dibalas.</p>
       )}
-    </div></div>
+    </div>
   );
 }

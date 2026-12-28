@@ -83,6 +83,7 @@ test("struk dihitung ulang", () => {
   assert.equal(cekStruk({ ...s, total: 55000 }).selisih, 0);
   const termasuk = cekStruk({ ...s, tax: 4955, total: 50000 }); assert.equal(termasuk.selisih, 0); assert.equal(termasuk.tax, 0);
   assert.equal(cekStruk({ ...s, total: 65000 }).selisih, 10000);
+  assert.equal(cekStruk({ ...s, tax: 7000, total: 47000 }).selisih, -10000);
   assert.equal(cekStruk({ ...s, items: [], total: 1 }).bisaDicek, false);
 });
 test("bagi tagihan selalu pas dengan total", () => {

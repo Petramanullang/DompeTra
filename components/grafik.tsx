@@ -1,0 +1,55 @@
+"use client";
+import { useState } from "react";
+import { rupiah, rupiahRingkas } from "@/lib/uang";
+import { tulisHari } from "@/lib/waktu";
+
+export interface TitikHari { day: string; masuk: number; keluar: number; totalMasuk: number; totalKeluar: number }
+const batasAtas = (n: number) => { const p = 10 ** Math.floor(Math.log10(n)); return ([1, 2, 3, 4, 5, 6, 8, 10].find((k) => k * p >= n) ?? 10) * p; };
+
+/** Dua garis berjenjang: jumlah yang sudah masuk dan keluar sejak awal bulan. */
+export function GrafikGaris({ data, jumlahHari }: { data: TitikHari[]; jumlahHari: number }) {
+  const [aktif, setAktif] = useState<number | null>(null);
+  const L = 640, T = 250, kiri = 58, bawah = 26, atas = 10;
+  const maks = batasAtas(Math.max(1000, ...data.map((d) => Math.max(d.totalMasuk, d.totalKeluar))));
+  const x = (i: number) => kiri + (i / Math.max(1, jumlahHari - 1)) * (L - kiri - 8);
+  const y = (v: number) => atas + (1 - v / maks) * (T - atas - bawah);
+  const jalur = (k: "totalMasuk" | "totalKeluar") => data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join("");
+  const pilih = (px: number, lebar: number) => setAktif(Math.max(0, Math.min(data.length - 1, Math.round((((px / lebar) * L - kiri) / (L - kiri - 8)) * (jumlahHari - 1)))));
+  const a = aktif === null ? null : data[aktif];
+  const persen = aktif === null ? 0 : (x(aktif) / L) * 100;
+  if (!data.length) return <p className="pudar">Belum ada data.</p>;
+  return (
+    <div className="garis">
+      <svg viewBox={`0 0 ${L} ${T}`} tabIndex={0} role="img" aria-label={`Terkumpul sampai ${tulisHari(data.at(-1)!.day)}: pemasukan ${rupiah(data.at(-1)!.totalMasuk)}, pengeluaran ${rupiah(data.at(-1)!.totalKeluar)}. Gunakan panah kiri dan kanan untuk melihat per hari.`}
+        onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); pilih(e.clientX - r.left, r.width); }} onPointerLeave={() => setAktif(null)} onBlur={() => setAktif(null)}
+        onKeyDown={(e) => { const g = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (g) { e.preventDefault(); setAktif((v) => Math.max(0, Math.min(data.length - 1, (v ?? data.length - 1) + g))); } }}>
+        {[0, 0.5, 1].map((f) => <g key={f}><line x1={kiri} x2={L} y1={y(maks * f)} y2={y(maks * f)} stroke="var(--garis)" /><text x={kiri - 10} y={y(maks * f) + 4} textAnchor="end">{rupiahRingkas(maks * f)}</text></g>)}
+        {Array.from({ length: jumlahHari }, (_, i) => i).filter((i) => i === 0 || (i + 1) % 5 === 0).map((i) => <text key={i} x={x(i)} y={T - 4} textAnchor="middle">{i + 1}</text>)}
+        <path d={`${jalur("totalMasuk")}L${x(data.length - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill="var(--s1)" opacity=".1" />
+        <path d={jalur("totalMasuk")} fill="none" stroke="var(--s1)" strokeWidth="2.500" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={jalur("totalKeluar")} fill="none" stroke="var(--s2)" strokeWidth="2.500" strokeLinejoin="round" strokeLinecap="round" />
+        {aktif !== null && a && <><line x1={x(aktif)} x2={x(aktif)} y1={atas} y2={y(0)} stroke="var(--pudar)" />{([["totalMasuk", 1], ["totalKeluar", 2]] as const).map(([k, s]) => <circle key={k} cx={x(aktif)} cy={y(a[k])} r="5" fill={`var(--s${s})`} stroke="var(--panel)" strokeWidth="2" />)}</>}
+      </svg>
+      {a && <div className="balon" style={{ top: 0, left: `${persen}%`, transform: `translateX(${persen > 55 ? "calc(-100% - 12px)" : "12px"})` }}>
+        <strong>{tulisHari(a.day)}</strong><br />Masuk {rupiah(a.totalMasuk)}{a.masuk > 0 && ` (+${rupiah(a.masuk)})`}<br />Keluar {rupiah(a.totalKeluar)}{a.keluar > 0 && ` (+${rupiah(a.keluar)})`}</div>}
+    </div>
+  );
+}
+
+export function Donat({ data }: { data: { id: number | null; name: string; total: number; warna: string }[] }) {
+  const [aktif, setAktif] = useState<number | null>(null);
+  const total = data.reduce((a, d) => a + d.total, 0);
+  const titik = (sudut: number, r: number) => `${(100 + r * Math.sin(sudut)).toFixed(2)},${(100 - r * Math.cos(sudut)).toFixed(2)}`;
+  let mulai = 0;
+  const irisan = data.map((d) => { const s = mulai, e = (mulai += (d.total / total) * Math.PI * 2); return { ...d, s, e: Math.min(e, s + Math.PI * 1.9999) }; });
+  const p = aktif === null ? null : data[aktif];
+  return (
+    <svg className="donat" viewBox="0 0 200 200" role="img" aria-label="Pembagian pengeluaran per kategori; angkanya ada di daftar di bawah">
+      {irisan.map((d, i) => { const b = d.e - d.s > Math.PI ? 1 : 0; return (
+        <path key={d.id ?? 0} fill={d.warna} stroke="var(--latar)" strokeWidth={data.length > 1 ? 3 : 0} data-aktif={aktif === i} onPointerEnter={() => setAktif(i)} onPointerLeave={() => setAktif(null)}
+          d={`M${titik(d.s, 98)}A98,98 0 ${b} 1 ${titik(d.e, 98)}L${titik(d.e, 68)}A68,68 0 ${b} 0 ${titik(d.s, 68)}Z`} />); })}
+      <text x="100" y="98" textAnchor="middle" fontSize="19" fontWeight="600">{rupiahRingkas(p?.total ?? total)}</text>
+      <text x="100" y="117" textAnchor="middle" fontSize="10.500">{p ? `${p.name.slice(0, 18)}, ${Math.round((p.total / total) * 100)}%` : "Pengeluaran"}</text>
+    </svg>
+  );
+}

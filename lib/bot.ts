@@ -235,7 +235,7 @@ function tombolDraf(id: string, d: Draf): Tombol[][] {
 }
 
 async function kirimDraf(chat: number, payload: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }) {
-  if (!payload.accountId) return void (await kirim(chat, "Belum ada dompet aktif. Tambahkan di website, halaman Pengaturan."));
+  if (!payload.accountId) return void (await kirim(chat, "Belum ada dompet aktif. Tambahkan di website, halaman Dompet."));
   const d = await ambil<BarisDraf>(db().from("drafts").insert({ chat_id: chat, payload }).select().single());
   const m = await kirim(chat, tulisDraf(payload, ctx), tombolDraf(d.id, payload));
   await ambil(db().from("drafts").update({ message_id: m.message_id }).eq("id", d.id));
