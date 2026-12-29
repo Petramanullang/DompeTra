@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { rupiah, rupiahRingkas } from "@/lib/uang";
 import { tulisHari } from "@/lib/waktu";
 
@@ -9,7 +10,11 @@ const batasAtas = (n: number) => { const p = 10 ** Math.floor(Math.log10(n)); re
 /** Dua garis berjenjang: jumlah yang sudah masuk dan keluar sejak awal bulan. */
 export function GrafikGaris({ data, jumlahHari }: { data: TitikHari[]; jumlahHari: number }) {
   const [aktif, setAktif] = useState<number | null>(null);
-  const L = 640, T = 250, kiri = 58, bawah = 26, atas = 10;
+  const wadah = useRef<HTMLDivElement>(null);
+  const [L, setL] = useState(640);
+  // Digambar menurut lebar sebenarnya, jadi tulisan dan garis tetap tajam di layar mana pun.
+  useEffect(() => { const w = wadah.current; if (!w) return; const o = new ResizeObserver(([e]) => setL(Math.max(240, Math.round(e.contentRect.width)))); o.observe(w); return () => o.disconnect(); }, []);
+  const T = L < 460 ? 210 : 260, kiri = L < 460 ? 46 : 58, bawah = 26, atas = 10;
   const maks = batasAtas(Math.max(1000, ...data.map((d) => Math.max(d.totalMasuk, d.totalKeluar))));
   const x = (i: number) => kiri + (i / Math.max(1, jumlahHari - 1)) * (L - kiri - 8);
   const y = (v: number) => atas + (1 - v / maks) * (T - atas - bawah);
@@ -19,7 +24,7 @@ export function GrafikGaris({ data, jumlahHari }: { data: TitikHari[]; jumlahHar
   const persen = aktif === null ? 0 : (x(aktif) / L) * 100;
   if (!data.length) return <p className="pudar">Belum ada data.</p>;
   return (
-    <div className="garis">
+    <div className="garis" ref={wadah}>
       <svg viewBox={`0 0 ${L} ${T}`} tabIndex={0} role="img" aria-label={`Terkumpul sampai ${tulisHari(data.at(-1)!.day)}: pemasukan ${rupiah(data.at(-1)!.totalMasuk)}, pengeluaran ${rupiah(data.at(-1)!.totalKeluar)}. Gunakan panah kiri dan kanan untuk melihat per hari.`}
         onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); pilih(e.clientX - r.left, r.width); }} onPointerLeave={() => setAktif(null)} onBlur={() => setAktif(null)}
         onKeyDown={(e) => { const g = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (g) { e.preventDefault(); setAktif((v) => Math.max(0, Math.min(data.length - 1, (v ?? data.length - 1) + g))); } }}>
@@ -36,20 +41,23 @@ export function GrafikGaris({ data, jumlahHari }: { data: TitikHari[]; jumlahHar
   );
 }
 
-export function Donat({ data }: { data: { id: number | null; name: string; total: number; warna: string }[] }) {
+export function DonatKategori({ data, bulan }: { data: { id: number | null; name: string; total: number; warna: string }[]; bulan: string }) {
   const [aktif, setAktif] = useState<number | null>(null);
   const total = data.reduce((a, d) => a + d.total, 0);
   const titik = (sudut: number, r: number) => `${(100 + r * Math.sin(sudut)).toFixed(2)},${(100 - r * Math.cos(sudut)).toFixed(2)}`;
   let mulai = 0;
   const irisan = data.map((d) => { const s = mulai, e = (mulai += (d.total / total) * Math.PI * 2); return { ...d, s, e: Math.min(e, s + Math.PI * 1.9999) }; });
   const p = aktif === null ? null : data[aktif];
-  return (
+  const sorot = (i: number) => ({ onPointerEnter: () => setAktif(i), onPointerLeave: () => setAktif(null) });
+  return <div className="kategori-donat">
     <svg className="donat" viewBox="0 0 200 200" role="img" aria-label="Pembagian pengeluaran per kategori; angkanya ada di daftar di bawah">
       {irisan.map((d, i) => { const b = d.e - d.s > Math.PI ? 1 : 0; return (
-        <path key={d.id ?? 0} fill={d.warna} stroke="var(--latar)" strokeWidth={data.length > 1 ? 3 : 0} data-aktif={aktif === i} onPointerEnter={() => setAktif(i)} onPointerLeave={() => setAktif(null)}
+        <path key={d.id ?? 0} fill={d.warna} stroke="var(--latar)" strokeWidth={data.length > 1 ? 3 : 0} data-redup={aktif !== null && aktif !== i ? "" : undefined} {...sorot(i)}
           d={`M${titik(d.s, 98)}A98,98 0 ${b} 1 ${titik(d.e, 98)}L${titik(d.e, 68)}A68,68 0 ${b} 0 ${titik(d.s, 68)}Z`} />); })}
       <text x="100" y="98" textAnchor="middle" fontSize="19" fontWeight="600">{rupiahRingkas(p?.total ?? total)}</text>
       <text x="100" y="117" textAnchor="middle" fontSize="10.500">{p ? `${p.name.slice(0, 18)}, ${Math.round((p.total / total) * 100)}%` : "Pengeluaran"}</text>
     </svg>
-  );
+    <div className="daftar-kat">{data.map((k, i) => <Link key={k.id ?? 0} className="apit" data-redup={aktif !== null && aktif !== i ? "" : undefined} {...sorot(i)} href={`/transaksi?bulan=${bulan}${k.id ? `&kategori=${k.id}` : ""}`}>
+      <span className="kunci" style={{ "--w": k.warna } as React.CSSProperties}>{k.name}</span><span>{rupiah(k.total)}</span></Link>)}</div>
+  </div>;
 }

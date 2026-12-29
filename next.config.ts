@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Tab yang baru dibuka tampil seketika; isinya tetap disegarkan di belakang layar.
+  experimental: { staleTimes: { dynamic: 30 } },
   turbopack: { root: import.meta.dirname },
   headers: async () => [{
     source: "/:path*",

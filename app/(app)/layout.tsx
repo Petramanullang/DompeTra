@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Kabar, MenuBawah, Navigasi, Segarkan, TambahCepat, Tema } from "@/components/klien";
+import { Ikon } from "@/components/ikon";
 import { semuaDompet, semuaKategori } from "@/lib/db";
 import { wajibMasuk } from "@/lib/masuk";
 import { hariIni } from "@/lib/waktu";
@@ -18,7 +19,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
         <Link href="/" className="merek">Dompetku</Link>
         <TambahCepat {...rujukan} />
         <Navigasi />
-        <div className="bawah"><Tema /><form action={keluar}><button className="sekunder">Keluar</button></form></div>
+        <div className="bawah"><Tema /><form action={keluar}><button className="polos keluar" aria-label="Keluar"><Ikon nama="keluar" /><span>Keluar</span></button></form></div>
       </div>
       <main>{children}</main>
     </div>

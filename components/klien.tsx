@@ -3,16 +3,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState } from "react";
 import { rupiah } from "@/lib/uang";
+import { warnaKategori } from "@/lib/warna";
 import { ZONA } from "@/lib/waktu";
 import type { Dompet, Kategori, Transaksi, Utang } from "@/lib/tipe";
 import type { Balasan } from "@/app/(app)/aksi";
 import { bayarUtang, hapusBayar, hapusDompet, hapusKategori, hapusTransaksi, hapusUtang, simpanDompet, simpanItem, simpanKategori, simpanTransaksi, simpanUtang, ubahBayar } from "@/app/(app)/aksi";
 import { Ikon, type NamaIkon } from "./ikon";
+import { Pilih, Segmen } from "./pilih";
 
 const HALAMAN: [string, string, NamaIkon][] = [["/", "Ringkasan", "rumah"], ["/transaksi", "Transaksi", "transaksi"], ["/kategori", "Kategori", "kategori"], ["/dompet", "Dompet", "dompet"], ["/utang", "Utang", "utang"]];
 function Tautan() {
   const jalur = usePathname();
-  return HALAMAN.map(([href, nama, ikon]) => <Link key={href} href={href} aria-current={(href === "/" ? jalur === "/" : jalur.startsWith(href)) ? "page" : undefined}><Ikon nama={ikon} />{nama}</Link>);
+  return HALAMAN.map(([href, nama, ikon]) => <Link key={href} href={href} aria-current={(href === "/" ? jalur === "/" : jalur.startsWith(href)) ? "page" : undefined}><Ikon nama={ikon} /><span>{nama}</span></Link>);
 }
 export const Navigasi = () => <nav aria-label="Halaman"><Tautan /></nav>;
 
@@ -20,7 +22,7 @@ export function Tema() {
   const [tema, setTema] = useState<string>();
   useEffect(() => setTema(document.documentElement.dataset.tema ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "gelap" : "terang")), []);
   const pilih = (t: string) => { document.documentElement.dataset.tema = t; document.cookie = `tema=${t}; path=/; max-age=31536000; samesite=lax`; setTema(t); };
-  return <div className="tema" role="group" aria-label="Tampilan">{["terang", "gelap"].map((t) => <button key={t} type="button" aria-pressed={tema === t} onClick={() => pilih(t)}>{t === "terang" ? "Terang" : "Gelap"}</button>)}</div>;
+  return <div className="tema" role="group" aria-label="Tampilan">{["terang", "gelap"].map((t) => <button key={t} type="button" aria-pressed={tema === t} aria-label={`Tampilan ${t}`} title={`Tampilan ${t}`} onClick={() => pilih(t)}><Ikon nama={t === "terang" ? "matahari" : "bulan"} /></button>)}</div>;
 }
 
 /** Memuat ulang data saat halaman terlihat, supaya catatan dari Telegram langsung muncul. */
@@ -57,7 +59,7 @@ export function Laci({ judul, pemicu, kelas = "sekunder", children }: { judul: s
   const tutup = () => ref.current?.close();
   return <>
     <button type="button" className={kelas} onClick={() => setBuka(true)}>{pemicu}</button>
-    {buka && <dialog ref={ref} className="laci" aria-label={judul} onClose={() => setBuka(false)} onPointerDown={(e) => { if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left) tutup(); }}>
+    {buka && <dialog ref={ref} className="laci" aria-label={judul} onClose={() => setBuka(false)} onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (e.target === e.currentTarget && (e.clientX < r.left || e.clientY < r.top)) tutup(); }}>
       <header><h2>{judul}</h2><button type="button" className="polos" aria-label="Tutup" onClick={tutup}><Ikon nama="tutup" /></button></header>
       <TutupLaci value={tutup}>{children}</TutupLaci>
     </dialog>}
@@ -90,22 +92,23 @@ function Hapus({ aksi, id, akibat, children }: { aksi: Aksi; id: number; akibat:
 }
 
 const PilihDompet = ({ nama = "account_id", label = "Dompet", dompet, nilai, kosong }: { nama?: string; label?: string; dompet: Dompet[]; nilai?: number | null; kosong?: boolean }) => (
-  <label>{label}<select name={nama} defaultValue={nilai === null ? "" : (nilai ?? dompet.find((d) => !d.archived)?.id)}>
-    {dompet.filter((d) => !d.archived || d.id === nilai).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}{kosong && <option value="">Tanpa uang berpindah</option>}</select></label>);
+  <Pilih nama={nama} label={label} awal={nilai === null ? "" : String(nilai ?? dompet.find((d) => !d.archived)?.id ?? "")}
+    opsi={[...dompet.filter((d) => !d.archived || d.id === nilai).map((d) => ({ nilai: String(d.id), teks: d.name, ket: rupiah(d.balance) })), ...(kosong ? [{ nilai: "", teks: "Tanpa uang berpindah" }] : [])]} />);
 
 type Jenis = Transaksi["kind"];
 export interface Rujukan { dompet: Dompet[]; kategori: Kategori[]; hariIni: string }
 export function IsianTransaksi({ t, awal = "expense", dompet, kategori, hariIni }: Rujukan & { t?: Transaksi; awal?: Jenis }) {
   const [jenis, setJenis] = useState<Jenis>(t?.kind ?? awal);
+  const warna = warnaKategori(kategori);
   const lain = dompet.filter((d) => !d.archived)[1]?.id;
   return <><Formulir aksi={simpanTransaksi} tombol={t ? "Simpan perubahan" : "Simpan"}>
     {t && <input type="hidden" name="id" value={t.id} />}
-    <label>Jenis<select name="kind" value={jenis} onChange={(e) => setJenis(e.target.value as Jenis)}><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option><option value="transfer">Pindah dana</option></select></label>
+    <Segmen nama="kind" label="Jenis" awal={jenis} onUbah={(v) => setJenis(v as Jenis)} opsi={[["expense", "Keluar"], ["income", "Masuk"], ["transfer", "Pindah"]]} />
     <div className="dua-kolom"><label>Jumlah<input name="amount" required placeholder="45.500 atau 45rb" defaultValue={t ? rupiah(t.amount) : ""} autoFocus={!t} /></label>
       <label>Tanggal<input type="date" name="occurred_on" required max={hariIni} defaultValue={t?.occurred_on ?? hariIni} /></label></div>
     <div className="dua-kolom"><PilihDompet label={jenis === "transfer" ? "Dari dompet" : "Dompet"} dompet={dompet} nilai={t?.account_id} />
       {jenis === "transfer" ? <PilihDompet nama="to_account_id" label="Ke dompet" dompet={dompet} nilai={t?.to_account_id ?? lain} />
-        : <label>Kategori<select key={jenis} name="category_id" defaultValue={t?.category_id ?? undefined}>{kategori.filter((k) => k.kind === jenis).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>}</div>
+        : <Pilih key={jenis} nama="category_id" label="Kategori" awal={t?.category_id && kategori.some((k) => k.id === t.category_id && k.kind === jenis) ? String(t.category_id) : undefined} opsi={kategori.filter((k) => k.kind === jenis).map((k) => ({ nilai: String(k.id), teks: k.name, warna: jenis === "expense" ? warna(k.id) : undefined }))} />}</div>
     <label>Toko atau pihak<input name="merchant" maxLength={120} defaultValue={t?.merchant ?? ""} /></label><label>Catatan<input name="note" maxLength={300} defaultValue={t?.note ?? ""} /></label>
   </Formulir>{t && <Hapus aksi={hapusTransaksi} id={t.id} akibat={`Transaksi ${rupiah(t.amount)} ini dan item struknya akan hilang permanen.`} />}</>;
 }
@@ -126,11 +129,11 @@ export function IsianKategori({ k, kategori, dipakai = 0 }: { k?: Kategori; kate
   const [jenis, setJenis] = useState<Kategori["kind"]>(k?.kind ?? "expense");
   return <><Formulir aksi={simpanKategori} tombol={k ? "Simpan perubahan" : "Simpan"}>{k && <input type="hidden" name="id" value={k.id} />}
     <label>Nama<input name="name" required maxLength={40} defaultValue={k?.name} /></label>
-    {!k && <label>Jenis<select name="kind" value={jenis} onChange={(e) => setJenis(e.target.value as Kategori["kind"])}><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option></select></label>}
+    {!k && <Segmen nama="kind" label="Jenis" onUbah={(v) => setJenis(v as Kategori["kind"])} opsi={[["expense", "Pengeluaran"], ["income", "Pemasukan"]]} />}
     {jenis === "expense" && <label>Anggaran per bulan<input name="limit" placeholder="800rb, kosongkan untuk tanpa batas" defaultValue={k?.monthly_limit ? rupiah(k.monthly_limit) : ""} /></label>}
     <label>Kata kunci, pisahkan dengan koma<input name="keywords" placeholder="kopi, warteg" defaultValue={k?.keywords.join(", ")} /></label><p className="pudar kecil">Bot memakai kata kunci untuk memilih kategori dari pesan kamu.</p></Formulir>
     {k && <Hapus aksi={hapusKategori} id={k.id} akibat={dipakai ? `${dipakai} transaksi bulan ini memakai kategori ini. Semua transaksinya tetap ada.` : "Transaksi yang memakai kategori ini tetap ada."}>
-      <label>Pindahkan transaksinya ke<select name="pindah_ke"><option value="">Tanpa kategori</option>{kategori.filter((x) => x.kind === k.kind && x.id !== k.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></Hapus>}</>;
+      <Pilih nama="pindah_ke" label="Pindahkan transaksinya ke" opsi={[{ nilai: "", teks: "Tanpa kategori" }, ...kategori.filter((x) => x.kind === k.kind && x.id !== k.id).map((x) => ({ nilai: String(x.id), teks: x.name }))]} /></Hapus>}</>;
 }
 
 const waktuTulis = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: ZONA }).format(new Date(iso));
@@ -142,7 +145,7 @@ export const IsianDompet = ({ d }: { d?: Dompet }) => <><Formulir aksi={simpanDo
   {d && <Hapus aksi={hapusDompet} id={d.id} akibat="Hanya dompet tanpa transaksi yang bisa dihapus. Kalau sudah dipakai, arsipkan saja." />}</>;
 
 export const IsianUtang = ({ u, dompet, hariIni }: { u?: Utang; dompet: Dompet[]; hariIni: string }) => <><Formulir aksi={simpanUtang} tombol={u ? "Simpan perubahan" : "Simpan"}>{u && <input type="hidden" name="id" value={u.id} />}
-  <label>Jenis<select name="direction" defaultValue={u?.direction}><option value="they_owe">Orang lain berutang kepada saya</option><option value="i_owe">Saya berutang</option></select></label>
+  <Segmen nama="direction" label="Siapa yang berutang?" awal={u?.direction} opsi={[["they_owe", "Orang lain"], ["i_owe", "Saya"]]} />
   <div className="dua-kolom"><label>Nama<input name="person" required maxLength={60} defaultValue={u?.person} /></label><label>Jumlah<input name="amount" required placeholder="50rb" defaultValue={u ? rupiah(u.amount) : ""} /></label></div>
   <div className="dua-kolom"><label>Tanggal<input type="date" name="occurred_on" required max={hariIni} defaultValue={u?.occurred_on ?? hariIni} /></label><label>Jatuh tempo<input type="date" name="due_on" defaultValue={u?.due_on ?? ""} /></label></div>
   <PilihDompet dompet={dompet} nilai={u ? u.account_id : undefined} kosong /><label>Catatan<input name="note" maxLength={300} defaultValue={u?.note ?? ""} /></label></Formulir>

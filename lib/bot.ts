@@ -126,7 +126,7 @@ async function prosesPerintah(chat: number, teks: string) {
   const isi = sisa.join(" ");
   switch (awal.toLowerCase().replace(/@.*$/, "")) {
     case "/start": case "/bantuan": case "/help": return void (await kirim(chat, BANTUAN));
-    case "/saldo": return isi ? prosesTeks(chat, `saldo ${isi}`) : void (await kirim(chat, `${await teksSaldo()}\n\nUntuk mengatur: <code>saldo seabank 350rb</code>`));
+    case "/saldo": return isi ? prosesTeks(chat, `saldo ${isi}`) : void (await kirim(chat, `${await teksSaldo()}\n\nAda saldo yang tidak sama dengan aplikasi banknya? Ketik nama dompet dan angka yang benar. Contoh: <code>saldo tunai 100rb</code>`));
     case "/utang": return void (await kirim(chat, await teksUtang()));
     case "/rekap": return void (await kirim(chat, await rekapBerjalan(/minggu|pekan/i.test(isi) ? "mingguan" : "bulanan"),
       [[{ text: "Minggu ini", callback_data: "R:mingguan" }, { text: "Bulan ini", callback_data: "R:bulanan" }]]));

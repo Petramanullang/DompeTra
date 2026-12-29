@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TandaMuat } from "./muat";
 import type { Hasil } from "@/lib/laporan";
 import { rupiah } from "@/lib/uang";
 import { tulisHari } from "@/lib/waktu";
@@ -10,7 +11,7 @@ export function DaftarTransaksi({ data, tautan, terpilih }: { data: Hasil[]; tau
     <h3>{tulisHari(tgl)}</h3>
     {isi.map((t, i) => <Link key={`${t.id}-${i}`} className="satu" href={tautan(t.id)} scroll={false} aria-current={t.id === terpilih ? "true" : undefined}>
       <span><strong>{t.kind === "transfer" && t.label === "Transaksi" ? "Pindah dana" : t.label}</strong><span className="pudar kecil">{t.kind === "transfer" ? "Antardompet" : (t.category ?? "Tanpa kategori")}</span></span>
-      <span className={`uang ${t.kind === "income" ? "masuk" : t.kind === "transfer" ? "pudar" : ""}`}>{t.kind === "income" ? "+" : ""}{rupiah(t.amount)}</span>
+      <TandaMuat /><span className={`uang ${t.kind === "income" ? "masuk" : t.kind === "transfer" ? "pudar" : ""}`}>{t.kind === "income" ? "+" : ""}{rupiah(t.amount)}</span>
     </Link>)}
   </section>)}</div>;
 }
