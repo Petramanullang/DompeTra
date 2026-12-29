@@ -6,6 +6,7 @@ import { ambil, db, semuaDompet, semuaKategori } from "@/lib/db";
 import { cariTransaksi } from "@/lib/laporan";
 import { wajibMasuk } from "@/lib/masuk";
 import type { Transaksi } from "@/lib/tipe";
+import { sudahTermasuk } from "@/lib/saldo";
 import { angka, rupiah } from "@/lib/uang";
 import { bulanSah, hariIni, rentangBulan, tulisHari } from "@/lib/waktu";
 
@@ -38,6 +39,8 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
     return `/transaksi?${q}`;
   };
   const nd = (x: number | null) => dompet.find((d) => d.id === x)?.name ?? "";
+  const asal = dompet.find((d) => d.id === t?.account_id);
+  const termasuk = Boolean(t && asal && sudahTermasuk(asal, t.occurred_on, t.before_balance, t.created_at));
   const r = t?.receipt;
   const rujukan = { dompet, kategori, hariIni: kini };
   const { id: _id, ...saringan } = s;
@@ -60,7 +63,7 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
         <Link className="tombol sekunder kembali" href={alamat()}><Ikon nama="kiri" />Kembali</Link>
         <h2>{t.merchant ?? t.note ?? (t.kind === "transfer" ? "Pindah dana" : "Transaksi")}</h2><p className="besar">{t.kind === "income" ? "+" : ""}{rupiah(t.amount)}</p>
         <dl>{([["Jenis", JENIS[t.kind]], ["Tanggal", tulisHari(t.occurred_on)], ["Dompet", t.kind === "transfer" ? `${nd(t.account_id)} ke ${nd(t.to_account_id)}` : nd(t.account_id)],
-          ["Kategori", t.kind === "transfer" ? "" : (kategori.find((k) => k.id === t.category_id)?.name ?? "Tanpa kategori")], ["Catatan", t.merchant ? t.note : ""], ["Dicatat lewat", SUMBER[t.source] ?? t.source]] as const)
+          ["Kategori", t.kind === "transfer" ? "" : (kategori.find((k) => k.id === t.category_id)?.name ?? "Tanpa kategori")], ["Catatan", t.merchant ? t.note : ""], ["Dicatat lewat", SUMBER[t.source] ?? t.source], ["Saldo", termasuk ? "Tidak berubah, terjadi sebelum saldo diatur" : ""]] as const)
           .filter(([, v]) => v).map(([n, v]) => <div className="apit" key={n}><dt className="pudar">{n}</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{v}</dd></div>)}</dl>
         {item.length > 0 && <><div className="sekat" />{item.map((i) => <div className="apit" key={i.id}><span>{i.name}{Number(i.qty) !== 1 && <span className="pudar"> x{String(i.qty).replace(".", ",")}</span>}</span><span>{angka(i.line_total)}</span></div>)}</>}
         {r && ([["Diskon", -r.discount], ["Pajak", r.tax], ["Layanan", r.service], ["Lain-lain", r.other]] as const).filter(([, v]) => v).map(([n, v]) => <div className="apit pudar" key={n}><span>{n}</span><span>{angka(v)}</span></div>)}

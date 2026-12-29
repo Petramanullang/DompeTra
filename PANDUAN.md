@@ -81,7 +81,7 @@ Setiap baris harus berawalan OK. Baris GAGAL menyebut penyebabnya.
 ## 7. Pengaturan awal
 
 1. Kirim `/web` ke bot dan buka tautannya. Tautan berlaku 10 menit dan sekali pakai. Setelah itu kamu tetap masuk selama 30 hari di perangkat tersebut.
-2. Buka halaman Dompet. Isi saldo awal setiap dompet, dan ubah daftarnya sesuai dompet kamu. Kantong Jago bisa dibuat sebagai dompet sendiri, misalnya `Jago Makan`.
+2. Buka halaman Dompet. Isi saldo sekarang setiap dompet, dan ubah daftarnya sesuai dompet kamu. Kantong Jago bisa dibuat sebagai dompet sendiri, misalnya `Jago Makan`.
 3. Buka halaman Kategori, pilih kategori, lalu isi anggaran per bulan.
 4. Kirim satu foto struk ke bot. Periksa hasilnya, lalu tekan Simpan.
 
@@ -105,6 +105,8 @@ Rekap mingguan, rekap bulanan, dan pengingat jatuh tempo sudah berjalan dari Ver
 |---|---|
 | Foto struk | Item, pajak, diskon, dan total dibaca, lalu dihitung ulang |
 | Foto dengan keterangan `pakai gopay` | Dompet langsung terpilih |
+| Screenshot halaman saldo, atau `saldo seabank 350rb` | Saldo dompet diatur ke angka itu; catatan lama tidak menguranginya |
+| Screenshot riwayat transaksi | Semua barisnya dibaca sekaligus; yang sudah tercatat dilewati |
 | `kopi 18rb gopay` | Pengeluaran |
 | `gaji 1,5jt jago` atau `+50rb dari paman` | Pemasukan |
 | `pindah 100rb dari jago ke bibit` | Pindah dana, tidak dihitung sebagai pengeluaran |

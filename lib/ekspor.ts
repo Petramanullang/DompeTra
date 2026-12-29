@@ -46,7 +46,7 @@ export async function buatEkspor(): Promise<{ nama: string; isi: Buffer; jumlah:
       [...bulan].sort().map(([b, [m, k]]) => [b, uang(m), uang(k), uang(m - k)])),
     lembar("Utang piutang", [["Tanggal", 12], ["Nama", 20], ["Jenis", 22], ["Jumlah", 16], ["Terbayar", 16], ["Sisa", 16], ["Jatuh tempo", 14], ["Catatan", 36]],
       utang.map((u) => [tgl(u.occurred_on), u.person, u.direction === "they_owe" ? "Berutang kepada saya" : "Utang saya", uang(u.amount), uang(u.paid), uang(u.remaining), tgl(u.due_on), u.note])),
-    lembar("Dompet", [["Dompet", 20], ["Saldo awal", 16], ["Saldo sekarang", 16]], dompet.map((d) => [d.name, uang(d.opening_balance), uang(d.balance)])),
+    lembar("Dompet", [["Dompet", 20], ["Saldo sekarang", 16], ["Saldo saat diatur", 18], ["Diatur pada", 14]], dompet.map((d) => [d.name, uang(d.balance), uang(d.opening_balance), tgl(d.balance_set_at && hariIni(new Date(d.balance_set_at)))])),
   ];
   const isi = await writeExcelFile(lembaran as Parameters<typeof writeExcelFile>[0]).toBuffer();
   return { nama: `dompetku-${hariIni()}.xlsx`, isi, jumlah: tx.length };

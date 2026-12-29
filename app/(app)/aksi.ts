@@ -36,7 +36,7 @@ const saldo = (f: FormData, n: string) => {
   const s = String(f.get(n) ?? "").trim();
   if (!s || /^(?:rp\s*)?0$/i.test(s)) return 0;
   const v = bacaSatuNominal(s.replace(/^-/, ""));
-  if (v === null) throw new Salah("Saldo awal belum jelas. Tulis misalnya 250.000.");
+  if (v === null) throw new Salah("Saldonya belum jelas. Tulis misalnya 250.000.");
   return s.startsWith("-") ? -v : v;
 };
 
@@ -138,7 +138,11 @@ export async function simpanDompet(_: Balasan, f: FormData): Promise<Balasan> {
   return jalankan(id ? "Perubahan tersimpan" : "Dompet ditambahkan", async () => {
     const name = kata(f, "name", 40);
     if (!name) throw new Salah("Isi nama dompet.");
-    const isi = { name, opening_balance: saldo(f, "opening_balance"), aliases: daftarKata(f, "aliases") };
+    const angka = saldo(f, "balance");
+    const lama = id ? await ambil<{ balance: number; balance_set_at: string | null } | null>(db().from("account_balances").select("balance,balance_set_at").eq("id", nomor(f, "id")).maybeSingle()) : null;
+    // Saldo hanya diatur ulang bila angkanya diganti, supaya mengubah nama tidak menggeser waktunya.
+    const atur = !lama || angka !== lama.balance || f.get("tetapkan") === "on";
+    const isi = { name, aliases: daftarKata(f, "aliases"), ...(atur ? { opening_balance: angka, balance_set_at: new Date().toISOString() } : {}) };
     await ambil(id ? db().from("accounts").update({ ...isi, archived: f.get("archived") === "on" }).eq("id", nomor(f, "id")) : db().from("accounts").insert(isi));
   });
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState } from "react";
 import { rupiah } from "@/lib/uang";
+import { ZONA } from "@/lib/waktu";
 import type { Dompet, Kategori, Transaksi, Utang } from "@/lib/tipe";
 import type { Balasan } from "@/app/(app)/aksi";
 import { bayarUtang, hapusBayar, hapusDompet, hapusKategori, hapusTransaksi, hapusUtang, simpanDompet, simpanItem, simpanKategori, simpanTransaksi, simpanUtang, ubahBayar } from "@/app/(app)/aksi";
@@ -132,9 +133,11 @@ export function IsianKategori({ k, kategori, dipakai = 0 }: { k?: Kategori; kate
       <label>Pindahkan transaksinya ke<select name="pindah_ke"><option value="">Tanpa kategori</option>{kategori.filter((x) => x.kind === k.kind && x.id !== k.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></Hapus>}</>;
 }
 
+const waktuTulis = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: ZONA }).format(new Date(iso));
 export const IsianDompet = ({ d }: { d?: Dompet }) => <><Formulir aksi={simpanDompet} tombol={d ? "Simpan perubahan" : "Simpan"}>{d && <input type="hidden" name="id" value={d.id} />}
-  <label>Nama<input name="name" required maxLength={40} defaultValue={d?.name} /></label><label>Saldo awal<input name="opening_balance" placeholder="0" defaultValue={d ? rupiah(d.opening_balance) : ""} /></label>
-  <p className="pudar kecil">Uang di dompet ini tepat sebelum transaksi pertama yang kamu catat.</p>
+  <label>Nama<input name="name" required maxLength={40} defaultValue={d?.name} /></label><label>Saldo sekarang<input name="balance" placeholder="0" defaultValue={d ? rupiah(d.balance) : ""} /></label>
+  <p className="pudar kecil">Tulis angka yang tampil di aplikasi banknya. Catatan sebelum saat ini tetap ada di laporan, tetapi tidak mengurangi saldo ini.{d?.balance_set_at && ` Terakhir diatur ${waktuTulis(d.balance_set_at)}.`}</p>
+  {d && !d.balance_set_at && <label className="centang"><input type="checkbox" name="tetapkan" />Angka di atas sudah benar, tetapkan sebagai saldo sekarang</label>}
   <label>Nama lain, pisahkan dengan koma<input name="aliases" placeholder="jago, qris" defaultValue={d?.aliases.join(", ")} /></label>{d && <label className="centang"><input type="checkbox" name="archived" defaultChecked={d.archived} />Arsipkan: sembunyikan dari pilihan dan total</label>}</Formulir>
   {d && <Hapus aksi={hapusDompet} id={d.id} akibat="Hanya dompet tanpa transaksi yang bisa dihapus. Kalau sudah dipakai, arsipkan saja." />}</>;
 

@@ -1,7 +1,7 @@
-import { ambil, db, GalatData, klaimSekali, semuaDompet, semuaKategori, utangTerbuka } from "./db.ts";
+import { ambil, ambilSemua, db, GalatData, klaimSekali, semuaDompet, semuaKategori, utangTerbuka } from "./db.ts";
 import { appUrl, env } from "./env.ts";
 import { buatEkspor } from "./ekspor.ts";
-import { bacaFoto, GalatAI, pilihKategori } from "./gemini.ts";
+import { bacaFoto, GalatAI, pilihKategori, type HasilFoto } from "./gemini.ts";
 import { jawabPertanyaan, rekapBerjalan, teksAnggaran, teksSaldo, teksUtang, totalKategori } from "./laporan.ts";
 import { bacaBaris, dompetDariTeks, kategoriCadangan, namaOrang, pecahBaris, sepertiPertanyaan, tebakKategori, type Konteks } from "./parser.ts";
 import { buatTokenMasuk } from "./sesi.ts";
@@ -9,15 +9,20 @@ import { bagiTagihan, cekStruk } from "./struk.ts";
 import { esc, jawabTombol, kirim, kirimBerkas, panggil, ubahPesan, unduh, type Pesan, type Tombol, type Update } from "./telegram.ts";
 import { bacaSatuNominal, rupiah } from "./uang.ts";
 import { cariTanggal, hariIni, rentangBulan, selisihHari, tulisBulan, tulisTanggal } from "./waktu.ts";
-import type { Dompet, Draf, Kategori } from "./tipe.ts";
+import { hariAtur, sudahTermasuk } from "./saldo.ts";
+import type { BarisRiwayat, Dompet, Draf, Kategori } from "./tipe.ts";
 
 interface BarisDraf { id: string; chat_id: number; message_id: number | null; payload: Draf; status: "open" | "saved" | "cancelled" }
-type Tanya = "jumlah" | "tanggal" | "bagi";
+type Tanya = "jumlah" | "tanggal" | "bagi" | "baris";
 
 const BANTUAN = `<b>Dompetku</b>
 
 <b>Foto</b>
 Kirim foto struk, bukti transfer, atau tangkapan layar QRIS. Tambahkan keterangan bila perlu, misalnya <code>pakai gopay</code>.
+Tangkapan layar riwayat transaksi juga bisa: semua barisnya dibaca sekaligus.
+
+<b>Atur saldo sekarang</b>
+Kirim tangkapan layar halaman saldo di aplikasi bank, atau ketik <code>saldo seabank 350rb</code>. Catatan sebelumnya tidak mengurangi saldo ini.
 
 <b>Teks</b>
 <code>kopi 18rb gopay</code>
@@ -40,7 +45,7 @@ Beberapa transaksi sekaligus: satu per baris.
 /ekspor unduh Excel
 /web buka website`;
 
-async function muatKonteks(): Promise<Konteks & { dompet: Dompet[]; kategori: Kategori[] }> {
+async function muatKonteks(): Promise<Omit<Konteks, "dompet" | "kategori"> & { dompet: Dompet[]; kategori: Kategori[] }> {
   const [dompet, kategori, utang] = await Promise.all([semuaDompet(), semuaKategori(), utangTerbuka()]);
   return { dompet: dompet.filter((d) => !d.archived), kategori, utang, hariIni: hariIni() };
 }
@@ -91,6 +96,8 @@ async function prosesTeks(chat: number, teks: string): Promise<void> {
   }
   const state = await bacaState(chat);
   if (state) return prosesJawaban(chat, teks, state);
+  const aturSaldo = teks.match(/^saldo\s+(.+?)\s+(?:sekarang\s+|jadi\s+|=\s*)?((?:rp\.?\s*)?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?)$/i);
+  if (aturSaldo) return drafSaldoTeks(chat, aturSaldo[1], aturSaldo[2]);
   if (sepertiPertanyaan(teks)) return void (await kirim(chat, await jawabPertanyaan(teks)));
 
   const ctx = await muatKonteks();
@@ -116,7 +123,7 @@ async function prosesPerintah(chat: number, teks: string) {
   const isi = sisa.join(" ");
   switch (awal.toLowerCase().replace(/@.*$/, "")) {
     case "/start": case "/bantuan": case "/help": return void (await kirim(chat, BANTUAN));
-    case "/saldo": return void (await kirim(chat, await teksSaldo()));
+    case "/saldo": return isi ? prosesTeks(chat, `saldo ${isi}`) : void (await kirim(chat, `${await teksSaldo()}\n\nUntuk mengatur: <code>saldo seabank 350rb</code>`));
     case "/utang": return void (await kirim(chat, await teksUtang()));
     case "/rekap": return void (await kirim(chat, await rekapBerjalan(/minggu|pekan/i.test(isi) ? "mingguan" : "bulanan"),
       [[{ text: "Minggu ini", callback_data: "R:mingguan" }, { text: "Bulan ini", callback_data: "R:bulanan" }]]));
@@ -157,6 +164,13 @@ async function prosesFoto(chat: number, p: Pesan) {
 
   const [ctx, { isi, mime }] = await Promise.all([muatKonteks(), unduh(berkas.file_id)]);
   const h = await bacaFoto(isi, mime, { kategori: ctx.kategori.map((k) => k.name), hariIni: ctx.hariIni, keterangan: p.caption });
+  if (h.jenis === "riwayat" && h.riwayat.length) return drafRiwayat(chat, h, p.caption, berkas.file_id, ctx);
+  if (h.jenis === "saldo" && h.saldo.length) {
+    const daftar = h.saldo.map((s) => ({ label: s.dompet, amount: s.jumlah, accountId: dompetDariTeks(s.dompet, ctx) }));
+    // Keterangan dari pemilik lebih pasti daripada tebakan bila hanya ada satu saldo.
+    if (daftar.length === 1 && p.caption) daftar[0].accountId = dompetDariTeks(p.caption, ctx) ?? daftar[0].accountId;
+    return drafSaldo(chat, daftar, "photo", ctx);
+  }
   if (h.jenis === "bukan_keuangan" || h.total <= 0) {
     return void (await kirim(chat, "Saya tidak menemukan nominal di gambar ini. Foto ulang dengan struk rata dan terang, atau catat dengan teks: <code>belanja 45rb</code>"));
   }
@@ -187,15 +201,116 @@ async function prosesFoto(chat: number, p: Pesan) {
   }, ctx);
 }
 
+/* ---------- Atur saldo dan riwayat ---------- */
+
+async function drafSaldoTeks(chat: number, nama: string, angka: string) {
+  const ctx = await muatKonteks();
+  const amount = /^(?:rp\.?\s*)?0+$/i.test(angka.trim()) ? 0 : bacaSatuNominal(angka);
+  const accountId = dompetDariTeks(nama, ctx);
+  if (!accountId) return void (await kirim(chat, `Dompet "${esc(nama)}" belum ada. Yang ada: ${esc(ctx.dompet.map((d) => d.name).join(", "))}. Tambahkan di website, halaman Dompet.`));
+  if (amount === null) return void (await kirim(chat, "Nominalnya belum jelas. Contoh: <code>saldo seabank 350rb</code>"));
+  return drafSaldo(chat, [{ label: nama, amount, accountId }], "text", ctx);
+}
+
+async function drafSaldo(chat: number, daftar: NonNullable<Draf["balances"]>, source: Draf["source"], ctx: Awaited<ReturnType<typeof muatKonteks>>) {
+  const unik = daftar.filter((s, i) => !s.accountId || daftar.findIndex((x) => x.accountId === s.accountId) === i);
+  const peringatan = unik.length < daftar.length ? ["Ada dua saldo yang terbaca sebagai dompet yang sama. Hanya yang pertama dipakai."] : [];
+  const asing = unik.filter((s) => !s.accountId);
+  // Satu saldo tanpa dompet masih bisa dipilihkan lewat tombol; beberapa sekaligus tidak.
+  const balances = unik.length === 1 ? unik : unik.filter((s) => s.accountId);
+  if (!balances.length) return void (await kirim(chat, `Saldonya terbaca, tetapi dompetnya belum ada: ${esc(asing.map((s) => s.label).join(", "))}. Tambahkan di website, halaman Dompet, lalu kirim ulang.`));
+  if (asing.length && unik.length > 1) peringatan.push(`Dilewati karena dompetnya belum ada: ${asing.map((s) => `${s.label} ${rupiah(s.amount)}`).join(", ")}.`);
+  await kirimDraf(chat, { kind: "balance", amount: balances[0].amount, date: ctx.hariIni, accountId: balances[0].accountId ?? ctx.dompet[0]?.id ?? null, source, balances, peringatan }, ctx);
+}
+
+async function drafRiwayat(chat: number, h: HasilFoto, caption: string | undefined, fileId: string, ctx: Awaited<ReturnType<typeof muatKonteks>>) {
+  const peringatan: string[] = [];
+  const dariKeterangan = caption ? dompetDariTeks(caption, ctx) : null;
+  const uang = h.riwayat.filter((r) => !r.koin);
+  if (uang.length < h.riwayat.length) peringatan.push(`${h.riwayat.length - uang.length} baris koin atau poin dilewati karena bukan rupiah.`);
+  if (!uang.length) return void (await kirim(chat, "Isinya hanya koin atau poin, jadi tidak ada yang dicatat."));
+  let tanpaTanggal = 0, tanpaDompet = 0;
+  const rows: BarisRiwayat[] = uang.map((r) => {
+    const sah = r.tanggal && r.tanggal <= ctx.hariIni;
+    if (!sah) tanpaTanggal++;
+    const accountId = dariKeterangan ?? (r.dompet ? dompetDariTeks(r.dompet, ctx) : null);
+    if (!accountId) tanpaDompet++;
+    const kind = r.arah === "masuk" ? "income" as const : "expense" as const;
+    const pilihan = ctx.kategori.filter((k) => k.kind === kind);
+    const dompet = ctx.dompet.find((d) => d.id === (accountId ?? ctx.dompet[0].id))!;
+    const date = sah ? r.tanggal! : ctx.hariIni;
+    return {
+      name: r.nama, date, kind, amount: r.jumlah, accountId: dompet.id, isiSaldo: r.isiSaldo,
+      categoryId: tebakKategori(r.nama, ctx, kind)?.id ?? pilihan.find((k) => k.name === r.kategori)?.id ?? kategoriCadangan(ctx, kind),
+      beforeBalance: date === hariAtur(dompet), skip: r.isiSaldo ? "asal" : null,
+    };
+  });
+  if (tanpaTanggal) peringatan.push(`${tanpaTanggal} baris tanpa tanggal yang jelas memakai tanggal hari ini.`);
+  if (tanpaDompet) peringatan.push(`${tanpaDompet} baris tanpa nama dompet yang dikenal. Periksa lewat tombol Dompet.`);
+
+  // Tangkapan layar sering bertumpuk. Setiap catatan lama hanya menutup satu baris.
+  const tanggal = rows.map((r) => r.date).sort();
+  const lama = await ambilSemua<{ id: number; kind: string; amount: number; occurred_on: string; account_id: number; to_account_id: number | null; total: number | null }>((a, b) =>
+    db().from("transactions").select("id,kind,amount,occurred_on,account_id,to_account_id,total:receipt->total").gte("occurred_on", tanggal[0]).lte("occurred_on", tanggal.at(-1)!).order("id").range(a, b));
+  for (const r of rows) {
+    const i = lama.findIndex((t) => t.occurred_on === r.date && (t.amount === r.amount || t.total === r.amount) &&
+      (t.kind === "transfer" ? (r.kind === "income" ? t.to_account_id : t.account_id) === r.accountId : t.kind === r.kind));
+    if (i >= 0) { r.skip = "ganda"; lama.splice(i, 1); }
+  }
+  await kirimDraf(chat, { kind: "batch", amount: 0, date: rows[0].date, accountId: rows[0].accountId, source: "photo", fileId, rows, peringatan }, ctx);
+}
+
+const ikut = (d: Draf) => d.rows?.filter((r) => !r.skip) ?? [];
+
+function tulisRiwayat(d: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }, status?: string): string {
+  const rows = d.rows!, dipakai = ikut(d);
+  const nama = (id?: number | null) => esc(ctx.dompet.find((x) => x.id === id)?.name ?? "?");
+  const baris = (r: BarisRiwayat) => `${rows.indexOf(r) + 1}. ${esc(r.name.slice(0, 40))}: ${r.kind === "income" ? "+" : r.kind === "expense" ? "-" : ""}${rupiah(r.amount)}`;
+  const b = [`<b>Riwayat: ${dipakai.length} transaksi</b>`];
+  const kelompok = new Map<string, BarisRiwayat[]>();
+  for (const r of dipakai) { const k = `${r.date}|${r.accountId}`; kelompok.set(k, [...(kelompok.get(k) ?? []), r]); }
+  for (const isi of kelompok.values()) {
+    b.push("", `<b>${tulisTanggal(isi[0].date)}, ${nama(isi[0].accountId)}</b>`);
+    for (const r of isi) b.push(`${baris(r)}\n    ${r.kind === "transfer" ? `Pindah dana dari ${nama(r.accountId)} ke ${nama(r.toAccountId)}` : esc(ctx.kategori.find((k) => k.id === r.categoryId)?.name ?? "Tanpa kategori")}`);
+  }
+  const lewat = rows.filter((r) => r.skip);
+  if (lewat.length) {
+    b.push("", "<b>Tidak ikut disimpan</b>");
+    for (const r of lewat) b.push(`${baris(r)}, ${r.skip === "ganda" ? "sudah tercatat" : r.skip === "asal" ? "pilih dulu asal uangnya" : "kamu lewati"}`);
+  }
+  const terkait = ctx.dompet.filter((x) => dipakai.some((r) => r.accountId === x.id || r.toAccountId === x.id));
+  const belum = terkait.filter((x) => !x.balance_set_at);
+  const masuk = dipakai.filter((r) => { const x = ctx.dompet.find((y) => y.id === r.accountId); return x && sudahTermasuk(x, r.date, r.beforeBalance); }).length;
+  if (dipakai.length) b.push("", masuk === dipakai.length ? "Saldo dompet tidak berubah: semuanya terjadi sebelum saldo diatur." : masuk ? `${masuk} transaksi tidak mengubah saldo, sisanya mengubah saldo.` : "Saldo dompet ikut berubah.");
+  if (!status && belum.length) b.push(`Saldo ${belum.map((x) => esc(x.name)).join(", ")} belum pernah diatur. Kirim misalnya <code>saldo ${esc((belum[0].aliases[0] ?? belum[0].name).toLowerCase())} 350rb</code>; catatan lama tidak akan menguranginya.`);
+  if (!status && d.peringatan?.length) b.push("", ...d.peringatan.map((p) => `Perhatian: ${esc(p)}`));
+  if (status) b.push("", `<b>${status}</b>`);
+  return b.join("\n");
+}
+
+function tulisSaldo(d: Draf, ctx: { dompet: Dompet[] }, status?: string): string {
+  const b = ["<b>Atur saldo sekarang</b>", ""];
+  for (const s of d.balances!) {
+    const x = ctx.dompet.find((y) => y.id === s.accountId);
+    b.push(x ? `${esc(x.name)}: <b>${rupiah(s.amount)}</b>${status ? "" : ` (tercatat ${rupiah(x.balance)})`}` : `${esc(s.label)}: <b>${rupiah(s.amount)}</b>, pilih dompetnya dulu`);
+  }
+  b.push("", "Catatan sebelum saat ini tetap ada di laporan, tetapi tidak mengurangi saldo ini.");
+  if (!status && d.peringatan?.length) b.push("", ...d.peringatan.map((p) => `Perhatian: ${esc(p)}`));
+  if (status) b.push("", `<b>${status}</b>`);
+  return b.join("\n");
+}
+
 /* ---------- Draf ---------- */
 
 const tanpaBagian = (d: Draf) => d.items?.map((i) => ({ ...i, ownTotal: undefined }));
 
 const JUDUL: Record<Draf["kind"], string> = {
-  expense: "Pengeluaran", income: "Pemasukan", transfer: "Pindah dana", debt: "Utang", debt_payment: "Bayar utang",
+  expense: "Pengeluaran", income: "Pemasukan", transfer: "Pindah dana", debt: "Utang", debt_payment: "Bayar utang", batch: "Riwayat", balance: "Atur saldo",
 };
 
 function tulisDraf(d: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }, status?: string): string {
+  if (d.kind === "batch") return tulisRiwayat(d, ctx, status);
+  if (d.kind === "balance") return tulisSaldo(d, ctx, status);
   const nama = (id?: number | null) => esc(ctx.dompet.find((x) => x.id === id)?.name ?? "tanpa dompet");
   let judul = JUDUL[d.kind];
   if (d.kind === "debt") judul = d.direction === "i_owe" ? `Kamu berutang kepada ${d.person}` : `${d.person} berutang kepada kamu`;
@@ -206,6 +321,8 @@ function tulisDraf(d: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }, sta
   b.push(tulisTanggal(d.date) + (d.dueOn ? `, jatuh tempo ${tulisTanggal(d.dueOn)}` : ""));
   b.push(d.kind === "transfer" ? `${nama(d.accountId)} ke ${nama(d.toAccountId)}` : `Dompet: ${nama(d.accountId)}`);
   if (d.kind === "expense" || d.kind === "income") b.push(`Kategori: ${esc(ctx.kategori.find((k) => k.id === d.categoryId)?.name ?? "belum ada")}`);
+  const asal = ctx.dompet.find((x) => x.id === d.accountId);
+  if (asal && sudahTermasuk(asal, d.date, d.beforeBalance)) b.push(`Tidak mengubah saldo: terjadi sebelum saldo ${esc(asal.name)} diatur.`);
   if (d.items?.length) {
     b.push("");
     d.items.slice(0, 40).forEach((i, n) => b.push(`${n + 1}. ${esc(i.name.slice(0, 50))}${i.qty !== 1 ? ` x${String(i.qty).replace(".", ",")}` : ""}: ${rupiah(i.lineTotal)}`));
@@ -224,20 +341,32 @@ function tulisDraf(d: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }, sta
   return b.join("\n");
 }
 
-function tombolDraf(id: string, d: Draf): Tombol[][] {
+function tombolDraf(id: string, d: Draf, dompet: Dompet[]): Tombol[][] {
   const t = (text: string, kode: string): Tombol => ({ text, callback_data: `${kode}:${id}` });
+  const samaHari = (x: { accountId: number | null; date: string }) => { const a = dompet.find((y) => y.id === x.accountId); return Boolean(a && hariAtur(a) === x.date); };
+  if (d.kind === "balance") {
+    const siap = d.balances!.every((s) => s.accountId);
+    return [[...(siap ? [t("Simpan", "s")] : []), t("Batal", "x")], ...(d.balances!.length === 1 ? [[t("Dompet", "D"), t("Jumlah", "J")]] : [])];
+  }
+  if (d.kind === "batch") {
+    const n = ikut(d).length;
+    return [[...(n ? [t(`Simpan ${n} transaksi`, "s")] : []), t("Batal", "x")], [t("Dompet", "D"), t("Lewati baris", "L")],
+      ...(d.rows!.some((r) => r.isiSaldo && r.skip !== "ganda") ? [[t("Asal isi saldo", "A")]] : []),
+      ...(ikut(d).some(samaHari) ? [[t(ikut(d).filter(samaHari).every((r) => r.beforeBalance) ? "Kurangi saldo juga" : "Jangan ubah saldo", "P")]] : [])];
+  }
   const biasa = d.kind === "expense" || d.kind === "income";
   const b: Tombol[][] = [[t("Simpan", "s"), t("Batal", "x")]];
   b.push([...(biasa ? [t("Kategori", "K")] : []), t("Dompet", "D"), t("Jumlah", "J"), t("Tanggal", "H")]);
   if (d.kind === "expense") b.push([t("Bagi tagihan", "B"), t("Jadikan pemasukan", "y")]);
   if (d.kind === "income") b.push([t("Jadikan pengeluaran", "y")]);
+  if (d.kind !== "debt_payment" && samaHari(d)) b.push([t(d.beforeBalance ? "Ubah saldo juga" : "Sudah termasuk saldo", "P")]);
   return b;
 }
 
 async function kirimDraf(chat: number, payload: Draf, ctx: { dompet: Dompet[]; kategori: Kategori[] }) {
   if (!payload.accountId) return void (await kirim(chat, "Belum ada dompet aktif. Tambahkan di website, halaman Dompet."));
   const d = await ambil<BarisDraf>(db().from("drafts").insert({ chat_id: chat, payload }).select().single());
-  const m = await kirim(chat, tulisDraf(payload, ctx), tombolDraf(d.id, payload));
+  const m = await kirim(chat, tulisDraf(payload, ctx), tombolDraf(d.id, payload, ctx.dompet));
   await ambil(db().from("drafts").update({ message_id: m.message_id }).eq("id", d.id));
 }
 
@@ -246,7 +375,8 @@ async function perbaruiDraf(chat: number, d: BarisDraf, ubah: Partial<Draf>) {
   const payload = { ...d.payload, ...ubah };
   const kena = await ambil<unknown[]>(db().from("drafts").update({ payload }).eq("id", d.id).eq("status", "open").select("id"));
   if (!kena.length) return;
-  if (d.message_id) await ubahPesan(chat, d.message_id, tulisDraf(payload, await muatKonteks()), tombolDraf(d.id, payload));
+  const ctx = await muatKonteks();
+  if (d.message_id) await ubahPesan(chat, d.message_id, tulisDraf(payload, ctx), tombolDraf(d.id, payload, ctx.dompet));
 }
 
 const ambilDraf = async (chat: number, id: string) =>
@@ -281,7 +411,7 @@ async function prosesTombol(chat: number, q: NonNullable<Update["callback_query"
     case "x":
       await ambil(db().from("drafts").update({ status: "cancelled" }).eq("id", id).eq("status", "open"));
       return ubahPesan(chat, pesanId, tulisDraf(p, ctx, "Dibatalkan, tidak disimpan"));
-    case "V": return ubahPesan(chat, pesanId, tulisDraf(p, ctx), tombolDraf(id, p));
+    case "V": return ubahPesan(chat, pesanId, tulisDraf(p, ctx), tombolDraf(id, p, ctx.dompet));
     case "K": return ubahPesan(chat, pesanId, tulisDraf(p, ctx), [...baris2(ctx.kategori.filter((k) => k.kind === p.kind)
       .map((k) => ({ text: k.name, callback_data: `k:${id}:${k.id}` }))), kembali]);
     case "D": return ubahPesan(chat, pesanId, tulisDraf(p, ctx), [...baris2([
@@ -290,6 +420,13 @@ async function prosesTombol(chat: number, q: NonNullable<Update["callback_query"
     ]), kembali]);
     case "k": return ctx.kategori.some((k) => k.id === Number(nilai)) ? perbaruiDraf(chat, d, { categoryId: Number(nilai) }) : undefined;
     case "d": {
+      if (p.kind === "balance" || p.kind === "batch") {
+        const x = ctx.dompet.find((y) => y.id === Number(nilai));
+        if (!x) return;
+        return perbaruiDraf(chat, d, p.kind === "balance" ? { accountId: x.id, balances: p.balances!.map((s) => ({ ...s, accountId: x.id })) }
+          : { accountId: x.id, rows: p.rows!.map((r) => ({ ...r, ...(r.kind === "transfer" ? { toAccountId: x.id } : { accountId: x.id }), beforeBalance: r.date === hariAtur(x),
+            ...(r.kind === "transfer" && r.accountId === x.id ? { kind: "income" as const, toAccountId: null, skip: "asal" as const } : {}) })), peringatan: p.peringatan?.filter((s) => !/nama dompet/.test(s)) });
+      }
       const boleh = nilai === "0" ? p.kind.startsWith("debt") : ctx.dompet.some((x) => x.id === Number(nilai));
       return boleh ? perbaruiDraf(chat, d, { accountId: Number(nilai) || null }) : undefined;
     }
@@ -297,6 +434,29 @@ async function prosesTombol(chat: number, q: NonNullable<Update["callback_query"
       const kind = p.kind === "expense" ? "income" : "expense";
       return perbaruiDraf(chat, d, { kind, splits: [], items: tanpaBagian(p), categoryId: tebakKategori(`${p.merchant ?? ""} ${p.note ?? ""}`, ctx, kind)?.id ?? kategoriCadangan(ctx, kind) });
     }
+    case "A": return ubahPesan(chat, pesanId, tulisDraf(p, ctx), [...baris2([
+      ...ctx.dompet.filter((x) => !p.rows?.some((r) => r.isiSaldo && (r.toAccountId ?? r.accountId) === x.id)).map((x) => ({ text: `Dari ${x.name}`, callback_data: `a:${id}:${x.id}` })),
+      { text: "Uang baru (pemasukan)", callback_data: `a:${id}:0` },
+    ]), kembali]);
+    case "a": {
+      const asal = ctx.dompet.find((x) => x.id === Number(nilai));
+      if (nilai !== "0" && !asal) return;
+      return perbaruiDraf(chat, d, { rows: p.rows!.map((r) => {
+        if (!r.isiSaldo || r.skip === "ganda") return r;
+        const milik = r.kind === "transfer" ? r.toAccountId! : r.accountId;
+        // Isi saldo yang keluar berarti dompet yang dipilih adalah tujuannya.
+        if (r.kind === "expense") return asal ? { ...r, kind: "transfer" as const, toAccountId: asal.id, categoryId: null, skip: null } : { ...r, skip: null };
+        return asal ? { ...r, kind: "transfer" as const, accountId: asal.id, toAccountId: milik, categoryId: null, beforeBalance: r.date === hariAtur(asal) || r.date === hariAtur(ctx.dompet.find((x) => x.id === milik)!), skip: null }
+          : { ...r, kind: "income" as const, accountId: milik, toAccountId: null, categoryId: kategoriCadangan(ctx, "income"), skip: null };
+      }) });
+    }
+    case "P": {
+      if (p.kind !== "batch") return perbaruiDraf(chat, d, { beforeBalance: !p.beforeBalance });
+      const sama = (r: BarisRiwayat) => !r.skip && r.date === hariAtur(ctx.dompet.find((x) => x.id === r.accountId)!);
+      const nyala = !p.rows!.filter(sama).every((r) => r.beforeBalance);
+      return perbaruiDraf(chat, d, { rows: p.rows!.map((r) => (sama(r) ? { ...r, beforeBalance: nyala } : r)) });
+    }
+    case "L": return tanyakan(chat, id, "baris", "Nomor berapa yang dilewati? Contoh: <code>2 4</code>\nTulis nomor yang sudah dilewati untuk memasukkannya lagi.");
     case "J": return tanyakan(chat, id, "jumlah", "Berapa jumlah yang benar? Contoh: <code>45.500</code>");
     case "H": return tanyakan(chat, id, "tanggal", "Tanggal berapa? Contoh: <code>kemarin</code>, <code>tgl 12</code>, atau <code>12 des</code>");
     case "B": return tanyakan(chat, id, "bagi", p.items?.length
@@ -314,6 +474,8 @@ async function simpanDraf(chat: number, d: BarisDraf, queryId: string, pesanId: 
   if (h.debt_left !== null) status += h.debt_left === 0 ? ". Utangnya lunas" : `. Sisa utang ${rupiah(h.debt_left)}`;
   await ubahPesan(chat, pesanId, tulisDraf(d.payload, ctx, status), [[{ text: "Urungkan", callback_data: `u:${d.id}` }]]);
   if (d.payload.kind === "expense" && d.payload.categoryId) await cekAnggaran(chat, d.payload.categoryId, d.payload.date);
+  const terkena = new Map(ikut(d.payload).filter((r) => r.kind === "expense" && r.categoryId).map((r) => [`${r.categoryId}${r.date.slice(0, 7)}`, r]));
+  for (const r of terkena.values()) await cekAnggaran(chat, r.categoryId!, r.date);
 }
 
 export async function cekAnggaran(chat: number, kategori: number, tanggal: string) {
@@ -352,11 +514,15 @@ async function prosesJawaban(chat: number, teks: string, s: State): Promise<void
   if (s.aksi === "jumlah") {
     const n = bacaSatuNominal(teks);
     if (!n) return void (await kirim(chat, "Nominalnya belum jelas. Contoh: <code>45.500</code> atau <code>45rb</code>"));
-    ubah = { amount: n, splits: [], items: tanpaBagian(d.payload) };
+    ubah = d.payload.kind === "balance" ? { amount: n, balances: d.payload.balances!.map((x) => ({ ...x, amount: n })) } : { amount: n, splits: [], items: tanpaBagian(d.payload) };
   } else if (s.aksi === "tanggal") {
     const t = cariTanggal(/^\d{1,2}$/.test(teks) ? `tgl ${teks}` : teks, hariIni());
     if (!t || t.iso > hariIni()) return void (await kirim(chat, "Tanggalnya belum jelas atau belum terjadi. Contoh: <code>12 des</code>"));
     ubah = { date: t.iso, peringatan: d.payload.peringatan?.filter((p) => !/^Tanggal/.test(p)) };
+  } else if (s.aksi === "baris") {
+    const nomor = new Set((teks.match(/\d+/g) ?? []).map(Number)), rows = d.payload.rows ?? [];
+    if (!nomor.size || [...nomor].some((n) => n < 1 || n > rows.length)) return void (await kirim(chat, `Tulis nomor antara 1 dan ${rows.length}. Contoh: <code>2 4</code>`));
+    ubah = { rows: rows.map((r, i) => (nomor.has(i + 1) ? { ...r, skip: r.skip ? (r.isiSaldo && r.kind !== "transfer" ? "asal" as const : null) : "dipilih" as const } : r)) };
   } else {
     const h = bagiTagihan(teks, d.payload.amount, d.payload.items ?? [], namaOrang);
     if (!h.ok) return void (await kirim(chat, esc(h.alasan)));
