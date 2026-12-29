@@ -140,7 +140,6 @@ grant usage on schema public to service_role;
 
 
 insert into public.accounts (name, aliases, sort) values
-  ('SeaBank', '{seabank,sea bank}', 25),
-  ('GoPay Tabungan', '{tabungan by jago,gopay tabungan,gopay tabungan by jago}', 27)
+  ('SeaBank', '{seabank,sea bank}', 25)
 on conflict (name) do nothing;
 commit;
