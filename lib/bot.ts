@@ -3,7 +3,7 @@ import { appUrl, env } from "./env.ts";
 import { buatEkspor } from "./ekspor.ts";
 import { bacaFoto, GalatAI, pilihKategori, type HasilFoto } from "./gemini.ts";
 import { jawabPertanyaan, rekapBerjalan, teksAnggaran, teksSaldo, teksUtang, totalKategori } from "./laporan.ts";
-import { bacaBaris, dompetDariTeks, kategoriCadangan, namaOrang, pecahBaris, sepertiPertanyaan, tebakKategori, type Konteks } from "./parser.ts";
+import { bacaAturSaldo, bacaBaris, dompetDariTeks, kategoriCadangan, namaOrang, pecahBaris, sepertiPertanyaan, tebakKategori, type AturSaldo, type Konteks } from "./parser.ts";
 import { buatTokenMasuk } from "./sesi.ts";
 import { bagiTagihan, cekStruk } from "./struk.ts";
 import { esc, jawabTombol, kirim, kirimBerkas, panggil, ubahPesan, unduh, type Pesan, type Tombol, type Update } from "./telegram.ts";
@@ -22,7 +22,7 @@ Kirim foto struk, bukti transfer, atau tangkapan layar QRIS. Tambahkan keteranga
 Tangkapan layar riwayat transaksi juga bisa: semua barisnya dibaca sekaligus.
 
 <b>Atur saldo sekarang</b>
-Kirim tangkapan layar halaman saldo di aplikasi bank, atau ketik <code>saldo seabank 350rb</code>. Catatan sebelumnya tidak mengurangi saldo ini.
+Kirim tangkapan layar halaman saldo di aplikasi bank, atau ketik <code>saldo seabank 350rb</code>. Bisa beberapa sekaligus, juga di keterangan foto: <code>atur saldo gopay jadi 46.287, seabank 2.866.000</code>. Catatan sebelumnya tidak mengurangi saldo ini.
 
 <b>Teks</b>
 <code>kopi 18rb gopay</code>
@@ -96,8 +96,11 @@ async function prosesTeks(chat: number, teks: string): Promise<void> {
   }
   const state = await bacaState(chat);
   if (state) return prosesJawaban(chat, teks, state);
-  const aturSaldo = teks.match(/^saldo\s+(.+?)\s+(?:sekarang\s+|jadi\s+|=\s*)?((?:rp\.?\s*)?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?)$/i);
-  if (aturSaldo) return drafSaldoTeks(chat, aturSaldo[1], aturSaldo[2]);
+  if (/saldo/i.test(teks)) {
+    const ctx = await muatKonteks();
+    const atur = bacaAturSaldo(teks, ctx);
+    if (atur) return drafAturSaldo(chat, atur, ctx);
+  }
   if (sepertiPertanyaan(teks)) return void (await kirim(chat, await jawabPertanyaan(teks)));
 
   const ctx = await muatKonteks();
@@ -162,13 +165,18 @@ async function prosesFoto(chat: number, p: Pesan) {
   if ((berkas.file_size ?? 0) > 12e6) return void (await kirim(chat, "Berkasnya terlalu besar. Maksimal 12 MB."));
   await panggil("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
 
-  const [ctx, { isi, mime }] = await Promise.all([muatKonteks(), unduh(berkas.file_id)]);
-  const h = await bacaFoto(isi, mime, { kategori: ctx.kategori.map((k) => k.name), hariIni: ctx.hariIni, keterangan: p.caption });
-  if (h.jenis === "riwayat" && h.riwayat.length) return drafRiwayat(chat, h, p.caption, berkas.file_id, ctx);
+  const ctx = await muatKonteks();
+  // Perintah saldo di keterangan foto dikerjakan sendiri, dan tidak ikut dipakai menebak dompet.
+  const atur = p.caption ? bacaAturSaldo(p.caption, ctx) : null;
+  const keterangan = atur ? atur.sisa || undefined : p.caption;
+  if (atur) await drafAturSaldo(chat, atur, ctx);
+  const { isi, mime } = await unduh(berkas.file_id);
+  const h = await bacaFoto(isi, mime, { kategori: ctx.kategori.map((k) => k.name), hariIni: ctx.hariIni, keterangan: keterangan });
+  if (h.jenis === "riwayat" && h.riwayat.length) return drafRiwayat(chat, h, keterangan, berkas.file_id, ctx, new Set(atur?.saldo.map((s) => s.accountId)));
   if (h.jenis === "saldo" && h.saldo.length) {
     const daftar = h.saldo.map((s) => ({ label: s.dompet, amount: s.jumlah, accountId: dompetDariTeks(s.dompet, ctx) }));
     // Keterangan dari pemilik lebih pasti daripada tebakan bila hanya ada satu saldo.
-    if (daftar.length === 1 && p.caption) daftar[0].accountId = dompetDariTeks(p.caption, ctx) ?? daftar[0].accountId;
+    if (daftar.length === 1 && keterangan) daftar[0].accountId = dompetDariTeks(keterangan, ctx) ?? daftar[0].accountId;
     return drafSaldo(chat, daftar, "photo", ctx);
   }
   if (h.jenis === "bukan_keuangan" || h.total <= 0) {
@@ -194,8 +202,8 @@ async function prosesFoto(chat: number, p: Pesan) {
   const pilihan = ctx.kategori.filter((k) => k.kind === kind);
   await kirimDraf(chat, {
     kind, amount: h.total, date, source: "photo",
-    accountId: (p.caption && dompetDariTeks(p.caption, ctx)) || (h.pembayaran && dompetDariTeks(h.pembayaran, ctx)) || ctx.dompet[0]?.id || null,
-    categoryId: (p.caption && tebakKategori(p.caption, ctx, kind)?.id) || pilihan.find((k) => k.name === h.kategori)?.id || kategoriCadangan(ctx, kind),
+    accountId: (keterangan && dompetDariTeks(keterangan, ctx)) || (h.pembayaran && dompetDariTeks(h.pembayaran, ctx)) || ctx.dompet[0]?.id || null,
+    categoryId: (keterangan && tebakKategori(keterangan, ctx, kind)?.id) || pilihan.find((k) => k.name === h.kategori)?.id || kategoriCadangan(ctx, kind),
     merchant: h.toko, note: h.catatan, items: h.items, receipt,
     fileId: berkas.file_id, fileUniqueId: berkas.file_unique_id, peringatan,
   }, ctx);
@@ -203,13 +211,13 @@ async function prosesFoto(chat: number, p: Pesan) {
 
 /* ---------- Atur saldo dan riwayat ---------- */
 
-async function drafSaldoTeks(chat: number, nama: string, angka: string) {
-  const ctx = await muatKonteks();
-  const amount = /^(?:rp\.?\s*)?0+$/i.test(angka.trim()) ? 0 : bacaSatuNominal(angka);
-  const accountId = dompetDariTeks(nama, ctx);
-  if (!accountId) return void (await kirim(chat, `Dompet "${esc(nama)}" belum ada. Yang ada: ${esc(ctx.dompet.map((d) => d.name).join(", "))}. Tambahkan di website, halaman Dompet.`));
-  if (amount === null) return void (await kirim(chat, "Nominalnya belum jelas. Contoh: <code>saldo seabank 350rb</code>"));
-  return drafSaldo(chat, [{ label: nama, amount, accountId }], "text", ctx);
+async function drafAturSaldo(chat: number, atur: AturSaldo, ctx: Awaited<ReturnType<typeof muatKonteks>>) {
+  if (atur.kabur.length) await kirim(chat, `Saldo ini belum jelas, jadi dilewati: ${esc(atur.kabur.join("; "))}. Contoh: <code>saldo seabank 350rb</code>`);
+  if (!atur.saldo.length) return;
+  if (atur.saldo.every((s) => !s.accountId)) {
+    return void (await kirim(chat, `Dompet "${esc(atur.saldo.map((s) => s.label).join(", "))}" belum ada. Yang ada: ${esc(ctx.dompet.map((d) => d.name).join(", "))}. Tambahkan di website, halaman Dompet.`));
+  }
+  return drafSaldo(chat, atur.saldo, "text", ctx);
 }
 
 async function drafSaldo(chat: number, daftar: NonNullable<Draf["balances"]>, source: Draf["source"], ctx: Awaited<ReturnType<typeof muatKonteks>>) {
@@ -223,7 +231,7 @@ async function drafSaldo(chat: number, daftar: NonNullable<Draf["balances"]>, so
   await kirimDraf(chat, { kind: "balance", amount: balances[0].amount, date: ctx.hariIni, accountId: balances[0].accountId ?? ctx.dompet[0]?.id ?? null, source, balances, peringatan }, ctx);
 }
 
-async function drafRiwayat(chat: number, h: HasilFoto, caption: string | undefined, fileId: string, ctx: Awaited<ReturnType<typeof muatKonteks>>) {
+async function drafRiwayat(chat: number, h: HasilFoto, caption: string | undefined, fileId: string, ctx: Awaited<ReturnType<typeof muatKonteks>>, sedangDiatur = new Set<number | null>()) {
   const peringatan: string[] = [];
   const dariKeterangan = caption ? dompetDariTeks(caption, ctx) : null;
   const uang = h.riwayat.filter((r) => !r.koin);
@@ -242,7 +250,7 @@ async function drafRiwayat(chat: number, h: HasilFoto, caption: string | undefin
     return {
       name: r.nama, date, kind, amount: r.jumlah, accountId: dompet.id, isiSaldo: r.isiSaldo,
       categoryId: tebakKategori(r.nama, ctx, kind)?.id ?? pilihan.find((k) => k.name === r.kategori)?.id ?? kategoriCadangan(ctx, kind),
-      beforeBalance: date === hariAtur(dompet), skip: r.isiSaldo ? "asal" : null,
+      beforeBalance: date === hariAtur(dompet) || (date === ctx.hariIni && sedangDiatur.has(dompet.id)), skip: r.isiSaldo ? "asal" : null,
     };
   });
   if (tanpaTanggal) peringatan.push(`${tanpaTanggal} baris tanpa tanggal yang jelas memakai tanggal hari ini.`);

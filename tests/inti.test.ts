@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bacaSatuNominal, cariNominal, rupiah } from "../lib/uang.ts";
 import { awalPekan, cariTanggal, geserBulan, rentangBulan, hariIni } from "../lib/waktu.ts";
-import { bacaBaris, pecahBaris, sepertiPertanyaan, namaOrang, type Konteks } from "../lib/parser.ts";
+import { bacaAturSaldo, bacaBaris, pecahBaris, sepertiPertanyaan, namaOrang, type Konteks } from "../lib/parser.ts";
 import { bagiProporsional, bagiTagihan, cekStruk } from "../lib/struk.ts";
 
 const ctx: Konteks = {
@@ -96,4 +96,15 @@ test("bagi tagihan selalu pas dengan total", () => {
   h = bagiTagihan("budi 1 3, saya 3", 100000, items, namaOrang); assert.ok(h.ok); assert.equal(h.splits[0].amount, 55000);
   assert.equal(bagiTagihan("budi 9", 1, items, namaOrang).ok, false);
   for (let t = 1000; t < 1500; t += 7) { const x = bagiTagihan("budi 1, ani 1 2, saya 3", t, items, namaOrang); assert.ok(x.ok); assert.equal(x.milikSaya + x.splits.reduce((a, s) => a + s.amount, 0), t); }
+});
+test("atur saldo", () => {
+  const a = (s: string) => bacaAturSaldo(s, ctx);
+  const isi = (s: string) => a(s)!.saldo.map((x) => [x.accountId, x.amount]);
+  assert.deepEqual(isi("Dan Atur saldo Gopay sekarang jadi Rp.46.287, Jago Rp.2.866.000"), [[3, 46287], [2, 2866000]]);
+  assert.deepEqual(isi("saldo jago 1,2jt"), [[2, 1200000]]); assert.deepEqual(isi("saldo cash 0"), [[1, 0]]);
+  assert.deepEqual(isi("set saldo\ngopay: 20.500\njago = 350rb"), [[3, 20500], [2, 350000]]);
+  assert.equal(a("pakai jago, atur saldo gopay 50rb")!.sisa, "pakai jago");
+  assert.deepEqual(a("saldo antah 5rb")!.saldo, [{ accountId: null, label: "antah", amount: 5000 }]);
+  assert.equal(a("saldo gopay 46")!.kabur.length, 1);
+  for (const s of ["isi saldo gopay 50rb dari jago", "cek saldo", "berapa saldo gopay?", "top up saldo gopay 50rb", "kopi 18rb gopay"]) assert.equal(a(s), null, s);
 });

@@ -177,3 +177,29 @@ export function bacaBaris(baris: string, ctx: Konteks): HasilBaca {
 
 export const sepertiPertanyaan = (teks: string) =>
   /\?\s*$/.test(teks) || /^(?:berapa|brp|kapan|apa|total|paling|tampilkan|lihat|cek|bandingkan)\b/i.test(teks.trim());
+
+export interface AturSaldo { saldo: { accountId: number | null; label: string; amount: number }[]; kabur: string[]; sisa: string }
+
+/**
+ * Membaca "atur saldo gopay jadi 46.287, seabank 2.866.000" di mana pun letaknya dalam pesan.
+ * Null bila pesan bukan perintah mengatur saldo. "isi saldo gopay 50rb" tetap dibaca sebagai pindah dana.
+ */
+export function bacaAturSaldo(teks: string, ctx: Pick<Konteks, "dompet">): AturSaldo | null {
+  const m = teks.match(/(?:^|[\s,.;])(?:dan\s+)?(?:(?:atur|set|setel|ubah|ganti|tetapkan|perbarui|update|jadikan)\s+(?:semua\s+)?saldo(?:nya)?|(?<=^\s*(?:dan\s+)?)saldo)(?=\s)/i);
+  if (!m) return null;
+  const isi = teks.slice(m.index! + m[0].length);
+  const nominal = cariNominal(isi);
+  if (!nominal.length) return null;
+  const hasil: AturSaldo = { saldo: [], kabur: [], sisa: rapikan(teks.slice(0, m.index!)) };
+  let mulai = 0;
+  for (const n of nominal) {
+    const potongan = isi.slice(mulai, n.awal);
+    mulai = n.akhir;
+    const d = cariDompet(potongan, ctx as Konteks).at(-1);
+    const label = rapikan(potongan.replace(/(?<![\p{L}\d])(?:dan|saldo|sekarang|jadi|menjadi|adalah|ke|sebesar|yang|di|untuk|terus|serta)(?![\p{L}\d])/giu, " ").replace(/[=:]/g, " "));
+    if (!d && !label) { hasil.kabur.push(isi.slice(n.awal, n.akhir)); continue; }
+    if (n.nilai > 0 && n.nilai < 100) { hasil.kabur.push(rapikan(potongan + isi.slice(n.awal, n.akhir))); continue; }
+    hasil.saldo.push({ accountId: d?.id ?? null, label: d ? ctx.dompet.find((x) => x.id === d.id)!.name : label, amount: n.nilai });
+  }
+  return hasil;
+}
