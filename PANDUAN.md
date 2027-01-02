@@ -114,6 +114,7 @@ Rekap mingguan, rekap bulanan, dan pengingat jatuh tempo sudah berjalan dari Ver
 | `utang ke andi 200rb jatuh tempo 5 jan` | Utang, dengan pengingat |
 | `budi bayar 20rb` atau `bayar utang andi 100rb` | Pembayaran utang |
 | `berapa habis buat kopi bulan ini?` | Jawaban dari data kamu |
+| `berapa uang di gopay tanggal 31 desember 2026?` atau `saldo akhir bulan lalu` | Saldo pada akhir tanggal, bulan, atau tahun itu |
 
 Untuk membagi tagihan, tekan Bagi tagihan pada hasil foto. Balas `budi, ani` untuk bagi rata, atau `budi 1 3, ani 2` menurut nomor item.
 

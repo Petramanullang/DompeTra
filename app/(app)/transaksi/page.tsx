@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DaftarTransaksi } from "@/components/daftar";
+import { DaftarTransaksi, TANDA_JENIS, WARNA_JENIS } from "@/components/daftar";
 import { IsianItem, IsianTransaksi, Laci, type BarisItem } from "@/components/klien";
 import { Ikon } from "@/components/ikon";
 import { Saringan } from "@/components/saringan";
@@ -57,13 +57,13 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
         <Saringan nilai={{ bulan: ym, jenis, kategori: s.kategori ?? "", dompet: s.dompet ?? "", cari }} bulan={bulan}
           kategori={kategori.map((k) => ({ nilai: String(k.id), teks: k.name, warna: k.kind === "expense" ? warna(k.id) : undefined, ket: k.kind === "income" ? "Pemasukan" : undefined }))}
           dompet={sebaranDompet(dompet).map((d) => ({ nilai: String(d.id), teks: d.name, warna: d.warna }))} />
-        {data.length ? <><p>{data.length} catatan. Keluar <strong>{rupiah(jumlah("expense"))}</strong>, masuk <strong>{rupiah(jumlah("income"))}</strong>.</p><DaftarTransaksi data={data} tautan={alamat} terpilih={id} /></>
+        {data.length ? <><p>{data.length} catatan. Keluar <strong className="lewat">{rupiah(jumlah("expense"))}</strong>, masuk <strong className="masuk">{rupiah(jumlah("income"))}</strong>{jumlah("transfer") > 0 && <>, pindah dana <strong className="pindah">{rupiah(jumlah("transfer"))}</strong></>}.</p><DaftarTransaksi data={data} tautan={alamat} terpilih={id} /></>
           : <p className="pudar">Tidak ada transaksi yang cocok. Ubah saringan di atas, atau tambahkan transaksi baru.</p>}
       </div>
       {t ? <section className="rinci" aria-label="Rincian transaksi">
         <Link className="tombol sekunder kembali" href={alamat()}><Ikon nama="kiri" />Kembali<TandaMuat /></Link>
-        <h2>{t.merchant ?? t.note ?? (t.kind === "transfer" ? "Pindah dana" : "Transaksi")}</h2><p className="besar">{t.kind === "income" ? "+" : ""}{rupiah(t.amount)}</p>
-        <dl>{([["Jenis", JENIS[t.kind]], ["Tanggal", tulisHari(t.occurred_on)], ["Dompet", t.kind === "transfer" ? `${nd(t.account_id)} ke ${nd(t.to_account_id)}` : nd(t.account_id)],
+        <h2>{t.merchant ?? t.note ?? (t.kind === "transfer" ? "Pindah dana" : "Transaksi")}</h2><p className={`besar ${WARNA_JENIS[t.kind]}`}>{TANDA_JENIS[t.kind]}{rupiah(t.amount)}</p>
+        <dl>{([["Jenis", JENIS[t.kind]], ["Tanggal", `${tulisHari(t.occurred_on)} ${t.occurred_on.slice(0, 4)}`], ["Dompet", t.kind === "transfer" ? `${nd(t.account_id)} ke ${nd(t.to_account_id)}` : nd(t.account_id)],
           ["Kategori", t.kind === "transfer" ? "" : (kategori.find((k) => k.id === t.category_id)?.name ?? "Tanpa kategori")], ["Catatan", t.merchant ? t.note : ""], ["Dicatat lewat", SUMBER[t.source] ?? t.source], ["Saldo", termasuk ? "Tidak berubah, terjadi sebelum saldo diatur" : ""]] as const)
           .filter(([, v]) => v).map(([n, v]) => <div className="apit" key={n}><dt className="pudar">{n}</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{v}</dd></div>)}</dl>
         {item.length > 0 && <><div className="sekat" />{item.map((i) => <div className="apit" key={i.id}><span>{i.name}{Number(i.qty) !== 1 && <span className="pudar"> x{String(i.qty).replace(".", ",")}</span>}</span><span>{angka(i.line_total)}</span></div>)}</>}

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bacaSatuNominal, cariNominal, rupiah } from "../lib/uang.ts";
 import { awalPekan, cariTanggal, geserBulan, rentangBulan, hariIni } from "../lib/waktu.ts";
-import { bacaAturSaldo, bacaBaris, pecahBaris, sepertiPertanyaan, namaOrang, type Konteks } from "../lib/parser.ts";
+import { bacaAturSaldo, bacaBaris, bacaTanyaSaldo, pecahBaris, sepertiPertanyaan, namaOrang, type Konteks } from "../lib/parser.ts";
 import { bagiProporsional, bagiTagihan, cekStruk } from "../lib/struk.ts";
 
 const ctx: Konteks = {
@@ -107,4 +107,15 @@ test("atur saldo", () => {
   assert.deepEqual(a("saldo antah 5rb")!.saldo, [{ accountId: null, label: "antah", amount: 5000 }]);
   assert.equal(a("saldo gopay 46")!.kabur.length, 1);
   for (const s of ["isi saldo gopay 50rb dari jago", "cek saldo", "berapa saldo gopay?", "top up saldo gopay 50rb", "kopi 18rb gopay"]) assert.equal(a(s), null, s);
+});
+test("tanya saldo lampau", () => {
+  const q = (s: string, h = "2027-01-02") => bacaTanyaSaldo(s, { ...ctx, hariIni: h });
+  assert.deepEqual(q("berapa uang yang ada pada Gopay saya pada Tanggal 31 Desember 2026"), { tanggal: "2026-12-31", accountId: 3 });
+  assert.deepEqual(q("saldo gopay 31 desember 2026"), { tanggal: "2026-12-31", accountId: 3 });
+  assert.deepEqual(q("saldo akhir desember 2026"), { tanggal: "2026-12-31", accountId: null });
+  assert.equal(q("saldo desember")!.tanggal, "2026-12-31"); assert.equal(q("saldo jago 2026")!.tanggal, "2026-12-31");
+  assert.equal(q("berapa uang saya bulan lalu?")!.tanggal, "2026-12-31"); assert.equal(q("uangku akhir tahun lalu")!.tanggal, "2026-12-31");
+  assert.equal(q("saldo januari 2027")!.tanggal, "2027-01-02"); assert.equal(q("saldo kemarin")!.tanggal, "2027-01-01"); assert.equal(q("saldo 2027")!.tanggal, "2027-01-02");
+  assert.equal(q("saldo 31 des 2027")!.tanggal, "2027-12-31");
+  for (const s of ["berapa uang habis buat makan desember 2026", "saldo gopay 46.287", "saldo cash 2jt", "atur saldo gopay jadi 50rb", "berapa saldo gopay?", "uang masuk desember", "kopi 18rb kemarin", "uang kos 500rb kemarin"]) assert.equal(q(s), null, s);
 });

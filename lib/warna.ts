@@ -6,9 +6,10 @@ export function warnaKategori(kategori: Kategori[]) {
 }
 
 /** Letak uang: warna mengikuti urutan dompet, porsi dihitung dari saldo yang positif saja. */
-export function sebaranDompet(dompet: Dompet[]) {
+export function sebaranDompet(dompet: Dompet[], lampau?: { id: number; saldo: number }[]) {
   const semua = [...dompet].sort((a, b) => a.sort - b.sort || a.id - b.id).map((d, i) => ({ ...d, warna: `var(--s${i < 7 ? i + 1 : 8})` }));
-  const aktif = semua.filter((d) => !d.archived);
+  // Warnanya tetap sama pada tanggal mana pun; hanya saldonya yang diganti.
+  const aktif = lampau ? semua.flatMap((d) => { const l = lampau.find((x) => x.id === d.id); return l ? [{ ...d, balance: l.saldo }] : []; }) : semua.filter((d) => !d.archived);
   const total = aktif.reduce((a, d) => a + Math.max(0, d.balance), 0);
   return aktif.map((d) => ({ ...d, porsi: total ? Math.max(0, d.balance) / total : 0 })).sort((a, b) => b.balance - a.balance);
 }

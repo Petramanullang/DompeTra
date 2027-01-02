@@ -103,3 +103,25 @@ export function cariTanggal(teks: string, acuan: string, arah: "lalu" | "depan" 
   }
   return null;
 }
+
+/**
+ * Membaca saat yang ditanyakan dan mengembalikan hari terakhirnya: "31 desember 2026",
+ * "desember 2026", "bulan lalu", "akhir tahun lalu", "2026". Masa berjalan berakhir hari ini.
+ */
+export function cariSaat(teks: string, acuan: string): TanggalTertulis | null {
+  const t = teks.toLowerCase();
+  const tgl = cariTanggal(t, acuan);
+  if (tgl) return tgl;
+  const pakai = (m: RegExpMatchArray, iso: string): TanggalTertulis => ({ iso: iso > acuan && iso.slice(0, 7) === acuan.slice(0, 7) ? acuan : iso, awal: m.index!, akhir: m.index! + m[0].length });
+  const ym = acuan.slice(0, 7), y = Number(acuan.slice(0, 4));
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/\b(?:akhir )?bulan (?:lalu|kemarin|kemaren|sebelumnya)\b/))) return pakai(m, rentangBulan(geserBulan(ym, -1)).sampai);
+  if ((m = t.match(/\b(?:akhir )?tahun (?:lalu|kemarin|kemaren|sebelumnya)\b/))) return pakai(m, `${y - 1}-12-31`);
+  if ((m = t.match(new RegExp(`\\b(?:(?:akhir|bulan) ){0,2}(${NAMA_BULAN})(?: (\\d{4}))?\\b`)))) {
+    const b = `-${String(BULAN[m[1]]).padStart(2, "0")}`;
+    const bulan = m[2] ? m[2] + b : y + b <= ym ? y + b : y - 1 + b;
+    return pakai(m, rentangBulan(bulan).sampai);
+  }
+  if ((m = t.match(/\b(?:akhir )?(?:tahun )?(20\d{2})\b/))) return { ...pakai(m, `${m[1]}-12-31`), iso: Number(m[1]) === y ? acuan : `${m[1]}-12-31` };
+  return null;
+}

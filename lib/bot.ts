@@ -2,8 +2,8 @@ import { ambil, ambilSemua, db, GalatData, klaimSekali, semuaDompet, semuaKatego
 import { appUrl, env } from "./env.ts";
 import { buatEkspor } from "./ekspor.ts";
 import { bacaFoto, GalatAI, pilihKategori, type HasilFoto } from "./gemini.ts";
-import { jawabPertanyaan, rekapBerjalan, teksAnggaran, teksSaldo, teksUtang, totalKategori } from "./laporan.ts";
-import { bacaAturSaldo, bacaBaris, dompetDariTeks, kategoriCadangan, namaOrang, pecahBaris, sepertiPertanyaan, tebakKategori, type AturSaldo, type Konteks } from "./parser.ts";
+import { jawabPertanyaan, rekapBerjalan, teksAnggaran, teksSaldo, teksSaldoPada, teksUtang, totalKategori } from "./laporan.ts";
+import { bacaAturSaldo, bacaBaris, bacaTanyaSaldo, dompetDariTeks, kategoriCadangan, namaOrang, pecahBaris, sepertiPertanyaan, tebakKategori, type AturSaldo, type Konteks } from "./parser.ts";
 import { buatTokenMasuk } from "./sesi.ts";
 import { bagiTagihan, cekStruk } from "./struk.ts";
 import { esc, jawabTombol, kirim, kirimBerkas, panggil, ubahPesan, unduh, type Pesan, type Tombol, type Update } from "./telegram.ts";
@@ -36,6 +36,8 @@ Beberapa transaksi sekaligus: satu per baris.
 
 <b>Tanya</b>
 <code>berapa habis buat kopi bulan ini?</code>
+<code>berapa uang di gopay tanggal 31 desember 2026?</code>
+<code>saldo akhir bulan lalu</code>
 
 <b>Perintah</b>
 /saldo isi semua dompet
@@ -96,8 +98,10 @@ async function prosesTeks(chat: number, teks: string): Promise<void> {
   }
   const state = await bacaState(chat);
   if (state) return prosesJawaban(chat, teks, state);
-  if (/saldo/i.test(teks)) {
+  if (/saldo|uang|duit/i.test(teks)) {
     const ctx = await muatKonteks();
+    const lampau = bacaTanyaSaldo(teks, ctx);
+    if (lampau) return void (await kirim(chat, await teksSaldoPada(lampau.tanggal, lampau.accountId)));
     const atur = bacaAturSaldo(teks, ctx);
     if (atur) return drafAturSaldo(chat, atur, ctx);
   }

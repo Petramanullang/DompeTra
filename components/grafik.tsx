@@ -61,3 +61,30 @@ export function DonatKategori({ data, bulan }: { data: { id: number | null; name
       <span className="kunci" style={{ "--w": k.warna } as React.CSSProperties}>{k.name}</span><span>{rupiah(k.total)}</span></Link>)}</div>
   </div>;
 }
+
+/** Satu garis: jumlah uang pada akhir tiap hari. */
+export function GrafikSaldo({ data }: { data: { day: string; total: number }[] }) {
+  const wadah = useRef<HTMLDivElement>(null);
+  const [L, setL] = useState(700);
+  const [aktif, setAktif] = useState<number | null>(null);
+  useEffect(() => { const w = wadah.current; if (!w) return; const o = new ResizeObserver(([e]) => setL(Math.max(240, Math.round(e.contentRect.width)))); o.observe(w); return () => o.disconnect(); }, []);
+  const T = 200, kiri = L < 460 ? 46 : 58, bawah = 26, atas = 12, n = data.length;
+  const maks = batasAtas(Math.max(1000, ...data.map((d) => d.total))), min = Math.min(0, ...data.map((d) => d.total));
+  const x = (i: number) => kiri + (i / Math.max(1, n - 1)) * (L - kiri - 10);
+  const y = (v: number) => atas + (1 - (v - min) / (maks - min)) * (T - atas - bawah);
+  const garis = data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.total).toFixed(1)}`).join("");
+  const geser = (i: number) => setAktif(Math.max(0, Math.min(n - 1, i)));
+  const a = aktif === null ? null : data[aktif];
+  const tanda = [...new Set([0, Math.round((n - 1) / 2), n - 1])];
+  return <div className="garis" ref={wadah}>
+    <svg viewBox={`0 0 ${L} ${T}`} tabIndex={0} role="img" aria-label={`Jumlah uang dari ${tulisHari(data[0].day)}, ${rupiah(data[0].total)}, sampai ${tulisHari(data[n - 1].day)}, ${rupiah(data[n - 1].total)}. Gunakan panah kiri dan kanan untuk melihat per hari.`}
+      onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); geser(Math.round((((e.clientX - r.left) / r.width) * L - kiri) / (L - kiri - 10) * (n - 1))); }} onPointerLeave={() => setAktif(null)} onBlur={() => setAktif(null)}
+      onKeyDown={(e) => { const g = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (g) { e.preventDefault(); geser((aktif ?? n - 1) + g); } }}>
+      {[0, maks / 2, maks].map((v) => <g key={v}><line x1={kiri} x2={L} y1={y(v)} y2={y(v)} stroke="var(--garis)" /><text x={kiri - 10} y={y(v) + 4} textAnchor="end">{rupiahRingkas(v)}</text></g>)}
+      {tanda.map((i) => <text key={i} x={x(i)} y={T - 4} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{tulisHari(data[i].day).replace(/^\S+ /, "")}</text>)}
+      <path d={`${garis}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill="var(--s1)" opacity=".12" /><path d={garis} fill="none" stroke="var(--s1)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(aktif ?? n - 1)} cy={y((a ?? data[n - 1]).total)} r="5" fill="var(--s1)" stroke="var(--latar)" strokeWidth="2" />
+    </svg>
+    {a && <div className="balon" style={{ top: 0, left: `${(x(aktif!) / L) * 100}%`, transform: `translateX(${x(aktif!) > L / 2 ? "calc(-100% - 12px)" : "12px"})` }}><strong>{tulisHari(a.day)}</strong><br />{rupiah(a.total)}</div>}
+  </div>;
+}

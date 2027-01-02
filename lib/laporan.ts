@@ -1,3 +1,4 @@
+import { pilihSaldo, saldoPada, tulisDasar } from "./saldo-lampau.ts";
 import { ambil, ambilSemua, db, semuaDompet, semuaKategori, utangTerbuka } from "./db.ts";
 import { pahamiPertanyaan } from "./gemini.ts";
 import { esc } from "./telegram.ts";
@@ -65,6 +66,19 @@ export async function teksSaldo(): Promise<string> {
     `Total: <b>${rupiah(d.reduce((a, x) => a + x.balance, 0))}</b>`].join("\n");
 }
 
+/** Saldo pada akhir satu tanggal, untuk satu dompet atau semuanya. */
+export async function teksSaldoPada(tanggal: string, accountId: number | null): Promise<string> {
+  const kini = hariIni();
+  if (tanggal > kini) return `${tulisTanggal(tanggal)} belum terjadi. Saya hanya bisa melihat saldo sampai hari ini.`;
+  const { dompet, peta } = await saldoPada([tanggal]);
+  const s = pilihSaldo(dompet, peta.get(tanggal)!);
+  const kapan = tanggal === kini ? "hari ini" : `akhir ${tulisTanggal(tanggal)}`;
+  if (s.kosong) return `Belum ada catatan untuk ${tulisTanggal(tanggal)}. Saya hanya tahu saldo sejak catatan pertama kamu.`;
+  const satu = accountId ? s.semua.find((x) => x.id === accountId) : null;
+  if (satu) return [`<b>Saldo ${esc(satu.name)}</b>, ${kapan}`, "", `<b>${rupiah(satu.saldo)}</b>`, "", tulisDasar([satu], tanggal)].join("\n");
+  return [`<b>Uang kamu</b>, ${kapan}`, "", ...s.berisi.map((x) => `${esc(x.name)}: ${rupiah(x.saldo)}`), ...(s.berisi.length ? [""] : []), `Total: <b>${rupiah(s.total)}</b>`, "", tulisDasar(s.berisi, tanggal)].join("\n");
+}
+
 export function kelompokUtang(daftar: Utang[]) {
   const peta = new Map<string, { person: string; direction: Utang["direction"]; remaining: number; due: string | null }>();
   for (const u of daftar) {
@@ -112,7 +126,7 @@ export const cariTransaksi = (dari: string, sampai: string, s: { kind?: string |
 export async function jawabPertanyaan(tanya: string): Promise<string> {
   const [kat, dom] = await Promise.all([semuaKategori(), semuaDompet()]);
   const p = await pahamiPertanyaan(tanya, { kategori: kat.map((k) => k.name), dompet: dom.map((d) => d.name), hariIni: hariIni() });
-  if (p.tujuan === "saldo") return teksSaldo();
+  if (p.tujuan === "saldo") return teksSaldoPada(p.sampai > hariIni() ? hariIni() : p.sampai, dom.find((d) => d.name === p.dompet)?.id ?? null);
   if (p.tujuan === "utang") return teksUtang();
   if (p.tujuan === "di_luar_topik") return "Saya hanya bisa menjawab soal catatan keuangan kamu. Contoh: <i>berapa habis buat kopi bulan ini?</i>";
 

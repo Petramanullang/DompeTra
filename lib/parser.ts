@@ -1,5 +1,5 @@
 import { cariNominal, type Nominal } from "./uang.ts";
-import { cariTanggal } from "./waktu.ts";
+import { cariSaat, cariTanggal } from "./waktu.ts";
 import type { Arah, Dompet, Draf, Kategori } from "./tipe.ts";
 
 export interface Konteks {
@@ -202,4 +202,21 @@ export function bacaAturSaldo(teks: string, ctx: Pick<Konteks, "dompet">): AturS
     hasil.saldo.push({ accountId: d?.id ?? null, label: d ? ctx.dompet.find((x) => x.id === d.id)!.name : label, amount: n.nilai });
   }
   return hasil;
+}
+
+export interface TanyaSaldo { tanggal: string; accountId: number | null }
+/**
+ * "berapa uang di gopay pada 31 desember 2026" atau "saldo desember 2026". Diperiksa sebelum
+ * perintah atur saldo, supaya tahun tidak terbaca sebagai nominal. Null bila bukan pertanyaan saldo lampau.
+ */
+export function bacaTanyaSaldo(teks: string, ctx: Pick<Konteks, "dompet" | "hariIni">): TanyaSaldo | null {
+  const t = teks.toLowerCase();
+  if (!/\bsaldo\b|\b(?:uang|duit)(?:ku|nya)?\b/.test(t)) return null;
+  // Pertanyaan tentang arus uang dan perintah mengubah saldo ditangani bagian lain.
+  if (/\b(?:habis|keluar|masuk|pengeluaran|pemasukan|belanja|bayar|dibayar|dapat|dapet|terima|jajan|transfer|utang|hutang|pinjam|atur|set|setel|ubah|ganti|jadi|jadikan|menjadi|tetapkan|perbarui|update|isi|top ?up)\b/.test(t)) return null;
+  const saat = cariSaat(t, ctx.hariIni);
+  if (!saat) return null;
+  const sisa = potong(teks, saat.awal, saat.akhir);
+  if (cariNominal(sisa).length) return null;
+  return { tanggal: saat.iso, accountId: cariDompet(sisa, ctx as Konteks)[0]?.id ?? null };
 }

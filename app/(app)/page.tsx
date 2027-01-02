@@ -8,6 +8,7 @@ import { TandaMuat } from "@/components/muat";
 import { ambilSemua, db, semuaDompet, semuaKategori } from "@/lib/db";
 import { cariTransaksi, perubahan, totalKategori, totalPeriode } from "@/lib/laporan";
 import { wajibMasuk } from "@/lib/masuk";
+import { pilihSaldo, saldoPada, tulisDasar } from "@/lib/saldo-lampau";
 import { rupiah } from "@/lib/uang";
 import { sebaranDompet, warnaKategori } from "@/lib/warna";
 import { bulanSah, geserBulan, hariIni, rentangBulan, selisihHari, tambahHari, tulisBulan, ZONA } from "@/lib/waktu";
@@ -49,10 +50,10 @@ async function Isi({ ym, kini }: { ym: string; kini: string }) {
   // Bulan berjalan dibandingkan dengan rentang hari yang sama pada bulan lalu.
   const laluSampai = berjalan ? [`${lalu.dari.slice(0, 8)}${kini.slice(8)}`, lalu.sampai].sort()[0] : lalu.sampai;
 
-  const [total, sebelum, perKategori, harian, dompet, kategori, terakhir] = await Promise.all([
+  const [total, sebelum, perKategori, harian, dompet, kategori, terakhir, lampau] = await Promise.all([
     totalPeriode(dari, sampai), totalPeriode(lalu.dari, laluSampai), totalKategori(dari, sampai),
     ambilSemua<{ occurred_on: string; kind: string; amount: number }>((a, b) => db().from("transactions").select("occurred_on,kind,amount").neq("kind", "transfer").gte("occurred_on", dari).lte("occurred_on", sampai).order("id").range(a, b)),
-    semuaDompet(), semuaKategori(), cariTransaksi(dari, sampai, {}),
+    semuaDompet(), semuaKategori(), cariTransaksi(dari, sampai, {}), berjalan ? null : saldoPada([sampai]),
   ]);
   const jumlahHari = selisihHari(dari, sampai) + 1;
   const titik: TitikHari[] = [];
@@ -64,7 +65,9 @@ async function Isi({ ym, kini }: { ym: string; kini: string }) {
   const warna = warnaKategori(kategori);
   const keluar = perKategori.filter((k) => k.kind === "expense").map((k) => ({ id: k.category_id, name: k.name, total: k.total, warna: warna(k.category_id) }));
   const anggaran = kategori.filter((k) => k.monthly_limit);
-  const sebaran = sebaranDompet(dompet);
+  // Bulan yang sudah lewat menampilkan uang pada akhir bulan itu, bukan uang sekarang.
+  const akhir = lampau && pilihSaldo(dompet, lampau.peta.get(sampai)!);
+  const sebaran = akhir ? sebaranDompet(dompet, akhir.semua) : sebaranDompet(dompet);
   const beda = perubahan(total.expense, sebelum.expense);
 
   const uang = sebaran.reduce((a, d) => a + d.balance, 0);
@@ -72,11 +75,11 @@ async function Isi({ ym, kini }: { ym: string; kini: string }) {
 
   return <>
     <section className="kini">
-      <div><h2>Uang saya saat ini</h2><p className="nominal">{rupiah(uang)}</p>
+      <div><h2>{akhir ? `Uang saya pada akhir ${tulisBulan(ym)}` : "Uang saya saat ini"}</h2><p className="nominal">{akhir?.kosong ? "Belum ada catatan" : rupiah(uang)}</p>
         <BatangSebaran data={sebaran} />
         {berisi.length ? <ul className="isi-dompet">{berisi.map((d) => <li key={d.id}><Link href={`/transaksi?bulan=${ym}&dompet=${d.id}`}><span className="kunci" style={{ "--w": d.warna } as React.CSSProperties}>{d.name}</span><strong className={d.balance < 0 ? "lewat" : undefined}>{rupiah(d.balance)}</strong></Link></li>)}</ul>
-          : <p>Isi saldo tiap dompet supaya jumlahnya sesuai keadaan sekarang.</p>}
-        <p className="ket">Jumlah isi semua dompet, termasuk uang yang sudah kamu punya sebelum mulai mencatat. <Link href="/dompet">Kelola dompet</Link></p></div>
+          : !akhir && <p>Isi saldo tiap dompet supaya jumlahnya sesuai keadaan sekarang.</p>}
+        <p className="ket">{akhir ? (akhir.kosong ? "Saldo hanya diketahui sejak catatan pertama kamu." : tulisDasar(akhir.berisi, sampai)) : "Jumlah isi semua dompet, termasuk uang yang sudah kamu punya sebelum mulai mencatat."} <Link href={akhir ? `/dompet?tanggal=${sampai}` : "/dompet"}>{akhir ? "Lihat rincian saldo" : "Kelola dompet"}</Link></p></div>
       <Arus masuk={total.income} keluar={total.expense} bulan={tulisBulan(ym)} beda={beda} />
     </section>
     <div className="dua">

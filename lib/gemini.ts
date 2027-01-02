@@ -166,7 +166,7 @@ export async function pahamiPertanyaan(tanya: string, o: { kategori: string[]; d
   const j = await mintaJson([{
     text: `Terjemahkan pertanyaan tentang catatan keuangan pribadi menjadi saringan data. Hari ini ${o.hariIni}, pekan dimulai Senin.
 
-tujuan: "jumlah" untuk total atau perbandingan; "terbesar" untuk transaksi terbesar; "daftar" untuk melihat transaksi; "per_kategori" untuk rincian per kategori; "saldo" untuk isi dompet saat ini; "utang" untuk utang atau piutang; "di_luar_topik" untuk selain itu.
+tujuan: "jumlah" untuk total atau perbandingan; "terbesar" untuk transaksi terbesar; "daftar" untuk melihat transaksi; "per_kategori" untuk rincian per kategori; "saldo" untuk isi dompet saat ini atau pada satu saat, dengan sampai diisi hari terakhir dari saat yang ditanyakan; "utang" untuk utang atau piutang; "di_luar_topik" untuk selain itu.
 jenis: "expense" untuk pengeluaran, "income" untuk pemasukan, null bila keduanya.
 kategori: salah satu dari ${JSON.stringify(o.kategori)} atau null.
 dompet: salah satu dari ${JSON.stringify(o.dompet)} atau null.
