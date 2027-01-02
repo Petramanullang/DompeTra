@@ -15,7 +15,7 @@ import { bulanSah, geserBulan, hariIni, rentangBulan, tulisBulan, tulisHari } fr
 
 export const metadata = { title: "Transaksi" };
 const JENIS = { expense: "Pengeluaran", income: "Pemasukan", transfer: "Pindah dana" } as const;
-const SUMBER: Record<string, string> = { photo: "Foto di Telegram", text: "Teks di Telegram", web: "Website" };
+const SUMBER: Record<string, string> = { photo: "Foto di Telegram", text: "Teks di Telegram", web: "Website", bunga: "Otomatis" };
 
 export default async function Halaman({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await wajibMasuk();
@@ -46,6 +46,10 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
   const termasuk = Boolean(t && asal && sudahTermasuk(asal, t.occurred_on, t.before_balance, t.created_at));
   const r = t?.receipt;
   const rujukan = { dompet, kategori, hariIni: kini };
+  // Bunga harian diringkas satu baris supaya tidak menutupi transaksi lain.
+  const kBunga = kategori.find((k) => k.name === "Bunga tabungan");
+  const bunga = data.filter((x) => kBunga && x.category === kBunga.name);
+  const ringkasBunga = bunga.length > 0 && !s.kategori && !cari && bunga.length < data.length && !bunga.some((x) => x.id === id);
   const warna = warnaKategori(kategori);
   const bulan = Array.from({ length: 24 }, (_, i) => geserBulan(kini.slice(0, 7), -i)).map((b) => ({ nilai: b, teks: tulisBulan(b) }));
   if (!bulan.some((b) => b.nilai === ym)) bulan.push({ nilai: ym, teks: tulisBulan(ym) });
@@ -57,7 +61,7 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
         <Saringan nilai={{ bulan: ym, jenis, kategori: s.kategori ?? "", dompet: s.dompet ?? "", cari }} bulan={bulan}
           kategori={kategori.map((k) => ({ nilai: String(k.id), teks: k.name, warna: k.kind === "expense" ? warna(k.id) : undefined, ket: k.kind === "income" ? "Pemasukan" : undefined }))}
           dompet={sebaranDompet(dompet).map((d) => ({ nilai: String(d.id), teks: d.name, warna: d.warna }))} />
-        {data.length ? <><p>{data.length} catatan. Keluar <strong className="lewat">{rupiah(jumlah("expense"))}</strong>, masuk <strong className="masuk">{rupiah(jumlah("income"))}</strong>{jumlah("transfer") > 0 && <>, pindah dana <strong className="pindah">{rupiah(jumlah("transfer"))}</strong></>}.</p><DaftarTransaksi data={data} tautan={alamat} terpilih={id} /></>
+        {data.length ? <><p>{data.length} catatan. Keluar <strong className="lewat">{rupiah(jumlah("expense"))}</strong>, masuk <strong className="masuk">{rupiah(jumlah("income"))}</strong>{jumlah("transfer") > 0 && <>, pindah dana <strong className="pindah">{rupiah(jumlah("transfer"))}</strong></>}.</p>{ringkasBunga && <p className="pudar kecil" style={{ marginTop: ".35rem" }}>Termasuk bunga tabungan {rupiah(bunga.reduce((a, x) => a + x.amount, 0))} dari {bunga.length} hari. <Link href={`/transaksi?bulan=${ym}&kategori=${kBunga!.id}`}>Lihat bunga per hari</Link></p>}<DaftarTransaksi data={ringkasBunga ? data.filter((x) => !bunga.includes(x)) : data} tautan={alamat} terpilih={id} /></>
           : <p className="pudar">Tidak ada transaksi yang cocok. Ubah saringan di atas, atau tambahkan transaksi baru.</p>}
       </div>
       {t ? <section className="rinci" aria-label="Rincian transaksi">

@@ -262,10 +262,12 @@ async function drafRiwayat(chat: number, h: HasilFoto, caption: string | undefin
 
   // Tangkapan layar sering bertumpuk. Setiap catatan lama hanya menutup satu baris.
   const tanggal = rows.map((r) => r.date).sort();
-  const lama = await ambilSemua<{ id: number; kind: string; amount: number; occurred_on: string; account_id: number; to_account_id: number | null; total: number | null }>((a, b) =>
-    db().from("transactions").select("id,kind,amount,occurred_on,account_id,to_account_id,total:receipt->total").gte("occurred_on", tanggal[0]).lte("occurred_on", tanggal.at(-1)!).order("id").range(a, b));
+  const lama = await ambilSemua<{ id: number; kind: string; amount: number; occurred_on: string; account_id: number; to_account_id: number | null; source: string; total: number | null }>((a, b) =>
+    db().from("transactions").select("id,kind,amount,occurred_on,account_id,to_account_id,source,total:receipt->total").gte("occurred_on", tanggal[0]).lte("occurred_on", tanggal.at(-1)!).order("id").range(a, b));
   for (const r of rows) {
-    const i = lama.findIndex((t) => t.occurred_on === r.date && (t.amount === r.amount || t.total === r.amount) &&
+    // Bunga otomatis bisa berselisih beberapa rupiah dari bank, jadi dicocokkan tanpa melihat jumlahnya.
+    const bunga = r.kind === "income" && /bunga|interest/i.test(r.name);
+    const i = lama.findIndex((t) => t.occurred_on === r.date && (bunga && t.source === "bunga" && t.account_id === r.accountId || t.amount === r.amount || t.total === r.amount) &&
       (t.kind === "transfer" ? (r.kind === "income" ? t.to_account_id : t.account_id) === r.accountId : t.kind === r.kind));
     if (i >= 0) { r.skip = "ganda"; lama.splice(i, 1); }
   }

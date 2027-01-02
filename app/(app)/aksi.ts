@@ -7,9 +7,9 @@ import { wajibMasuk } from "@/lib/masuk";
 import { namaOrang } from "@/lib/parser";
 import { KUKI } from "@/lib/sesi";
 import { cekStruk } from "@/lib/struk";
-import type { RincianStruk } from "@/lib/tipe";
+import type { AturanBunga, RincianStruk } from "@/lib/tipe";
 import { bacaSatuNominal, rupiah } from "@/lib/uang";
-import { hariIni, tanggalSah } from "@/lib/waktu";
+import { hariIni, tambahHari, tanggalSah } from "@/lib/waktu";
 
 export type Balasan = { pesan?: string; galat?: string } | null;
 class Salah extends Error {}
@@ -32,6 +32,13 @@ const tanggal = (f: FormData, n: string) => {
 };
 const daftarKata = (f: FormData, n: string) =>
   [...new Set(String(f.get(n) ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean))].slice(0, 60);
+const persen = (f: FormData, n: string, boleh = false): number | null => {
+  const s = String(f.get(n) ?? "").replace("%", "").replace(",", ".").trim();
+  if (!s && boleh) return null;
+  const v = Number(s);
+  if (!s || !(v > 0 && v <= 30)) throw new Salah("Suku bunga belum benar. Tulis misalnya 2,5.");
+  return v;
+};
 const saldo = (f: FormData, n: string) => {
   const s = String(f.get(n) ?? "").trim();
   if (!s || /^(?:rp\s*)?0$/i.test(s)) return 0;
@@ -142,8 +149,20 @@ export async function simpanDompet(_: Balasan, f: FormData): Promise<Balasan> {
     const lama = id ? await ambil<{ balance: number; balance_set_at: string | null } | null>(db().from("account_balances").select("balance,balance_set_at").eq("id", nomor(f, "id")).maybeSingle()) : null;
     // Saldo hanya diatur ulang bila angkanya diganti, supaya mengubah nama tidak menggeser waktunya.
     const atur = !lama || angka !== lama.balance || f.get("tetapkan") === "on";
-    const isi = { name, aliases: daftarKata(f, "aliases"), ...(atur ? { opening_balance: angka, balance_set_at: new Date().toISOString() } : {}) };
+    const bunga = f.get("bunga") === "on";
+    const lalu = id ? (await ambil<{ interest: AturanBunga | null } | null>(db().from("accounts").select("interest").eq("id", nomor(f, "id")).maybeSingle()))?.interest : null;
+    let interest: AturanBunga | null = null;
+    if (bunga) {
+      const baru = { rate: persen(f, "rate")!, highRate: persen(f, "highRate", true), highFrom: f.get("highFrom") ? nominal(f, "highFrom") : null };
+      if ((baru.highRate === null) !== (baru.highFrom === null)) throw new Salah("Isi bunga untuk saldo besar beserta batas saldonya, atau kosongkan keduanya.");
+      const sama = lalu && lalu.rate === baru.rate && (lalu.highRate ?? null) === baru.highRate && (lalu.highFrom ?? null) === baru.highFrom;
+      // Suku bunga baru berlaku mulai hari ini; bunga yang sudah dicatat tidak dihitung ulang.
+      const sejak = lalu || atur || !lama?.balance_set_at ? hariIni() : tambahHari(hariIni(new Date(lama.balance_set_at)), 1);
+      interest = { ...baru, from: sama ? lalu.from : sejak > hariIni() ? hariIni() : sejak };
+    }
+    const isi = { name, interest, aliases: daftarKata(f, "aliases"), ...(atur ? { opening_balance: angka, balance_set_at: new Date().toISOString() } : {}) };
     await ambil(id ? db().from("accounts").update({ ...isi, archived: f.get("archived") === "on" }).eq("id", nomor(f, "id")) : db().from("accounts").insert(isi));
+    if (interest) await ambil(db().rpc("accrue_interest", { p_today: hariIni() }));
   });
 }
 export async function hapusDompet(_: Balasan, f: FormData): Promise<Balasan> {

@@ -24,6 +24,10 @@ export async function jalankanJadwal(kini = hariIni()): Promise<{ terkirim: stri
   const terkirim: string[] = [], gagal: string[] = [];
   const tugas: [string, () => Promise<string>][] = [];
 
+  // Bunga lebih dulu, supaya ikut terhitung di rekap.
+  try { if (await ambil<number>(db().rpc("accrue_interest", { p_today: kini }))) terkirim.push(`bunga:${kini}`); }
+  catch (e) { console.error("Bunga gagal:", e instanceof Error ? e.message : e); gagal.push("bunga"); }
+
   const senin = awalPekan(kini);
   if (selisihHari(senin, kini) <= 2) tugas.push([`mingguan:${senin}`, () => rekapMingguan(tambahHari(senin, -7))]);
   if (Number(kini.slice(8)) <= 5) {

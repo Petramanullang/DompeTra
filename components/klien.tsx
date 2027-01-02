@@ -137,11 +137,20 @@ export function IsianKategori({ k, kategori, dipakai = 0 }: { k?: Kategori; kate
 }
 
 const waktuTulis = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: ZONA }).format(new Date(iso));
+const tulisPersen = (n?: number | null) => (n ? String(n).replace(".", ",") : "");
+function IsianBunga({ d }: { d?: Dompet }) {
+  const b = d?.interest;
+  const [aktif, setAktif] = useState(Boolean(b));
+  return <><label className="centang"><input type="checkbox" name="bunga" checked={aktif} onChange={(e) => setAktif(e.target.checked)} />Catat bunga harian otomatis</label>
+    {aktif && <><div className="dua-kolom"><label>Bunga per tahun (%)<input name="rate" required inputMode="decimal" placeholder="2,5" defaultValue={tulisPersen(b?.rate)} /></label></div>
+      <div className="dua-kolom"><label>Bunga saldo besar (%)<input name="highRate" inputMode="decimal" placeholder="3,5" defaultValue={tulisPersen(b?.highRate)} /></label><label>Mulai saldo<input name="highFrom" placeholder="Rp150.000.000" defaultValue={b?.highFrom ? rupiah(b.highFrom) : ""} /></label></div>
+      <p className="pudar kecil">Dihitung tiap pagi dari saldo akhir kemarin, dibagi 365. Dipotong pajak 20% hanya kalau saldonya di atas Rp7.500.000. Cocok untuk bank yang mencairkan bunga setiap hari.</p></>}</>;
+}
 export const IsianDompet = ({ d }: { d?: Dompet }) => <><Formulir aksi={simpanDompet} tombol={d ? "Simpan perubahan" : "Simpan"}>{d && <input type="hidden" name="id" value={d.id} />}
   <label>Nama<input name="name" required maxLength={40} defaultValue={d?.name} /></label><label>Saldo sekarang<input name="balance" placeholder="0" defaultValue={d ? rupiah(d.balance) : ""} /></label>
   <p className="pudar kecil">Tulis angka yang tampil di aplikasi banknya. Catatan sebelum saat ini tetap ada di laporan, tetapi tidak mengurangi saldo ini.{d?.balance_set_at && ` Terakhir diatur ${waktuTulis(d.balance_set_at)}.`}</p>
   {d && !d.balance_set_at && <label className="centang"><input type="checkbox" name="tetapkan" />Angka di atas sudah benar, tetapkan sebagai saldo sekarang</label>}
-  <label>Nama lain, pisahkan dengan koma<input name="aliases" placeholder="jago, qris" defaultValue={d?.aliases.join(", ")} /></label>{d && <label className="centang"><input type="checkbox" name="archived" defaultChecked={d.archived} />Arsipkan: sembunyikan dari pilihan dan total</label>}</Formulir>
+  <label>Nama lain, pisahkan dengan koma<input name="aliases" placeholder="jago, qris" defaultValue={d?.aliases.join(", ")} /></label><IsianBunga d={d} />{d && <label className="centang"><input type="checkbox" name="archived" defaultChecked={d.archived} />Arsipkan: sembunyikan dari pilihan dan total</label>}</Formulir>
   {d && <Hapus aksi={hapusDompet} id={d.id} akibat="Hanya dompet tanpa transaksi yang bisa dihapus. Kalau sudah dipakai, arsipkan saja." />}</>;
 
 export const IsianUtang = ({ u, dompet, hariIni }: { u?: Utang; dompet: Dompet[]; hariIni: string }) => <><Formulir aksi={simpanUtang} tombol={u ? "Simpan perubahan" : "Simpan"}>{u && <input type="hidden" name="id" value={u.id} />}

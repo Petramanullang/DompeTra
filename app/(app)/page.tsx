@@ -91,7 +91,7 @@ async function Isi({ ym, kini }: { ym: string; kini: string }) {
         <div className="legenda kecil" style={{ marginTop: ".75rem" }}><span className="kunci" style={{ "--w": "var(--s1)" } as React.CSSProperties}>Pemasukan</span><span className="kunci" style={{ "--w": "var(--s2)" } as React.CSSProperties}>Pengeluaran</span></div>
       </section>
       <section><div className="apit"><h2>Transaksi terakhir</h2><Link href={`/transaksi?bulan=${ym}`}>Lihat semua</Link></div>
-        {terakhir.length ? <DaftarTransaksi data={terakhir.slice(0, 7)} tautan={(id) => `/transaksi?bulan=${ym}&id=${id}`} /> : <p className="pudar" style={{ marginTop: ".5rem" }}>Belum ada transaksi bulan ini.</p>}</section>
+        {terakhir.length ? <DaftarTransaksi data={terakhir.filter((t) => t.category !== "Bunga tabungan").slice(0, 7)} tautan={(id) => `/transaksi?bulan=${ym}&id=${id}`} /> : <p className="pudar" style={{ marginTop: ".5rem" }}>Belum ada transaksi bulan ini.</p>}</section>
       </div>
       <div className="tumpuk">
       <section><h2>Pengeluaran per kategori</h2>

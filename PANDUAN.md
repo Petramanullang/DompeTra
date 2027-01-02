@@ -118,6 +118,10 @@ Rekap mingguan, rekap bulanan, dan pengingat jatuh tempo sudah berjalan dari Ver
 
 Untuk membagi tagihan, tekan Bagi tagihan pada hasil foto. Balas `budi, ani` untuk bagi rata, atau `budi 1 3, ani 2` menurut nomor item.
 
+## Bunga harian
+
+Bunga SeaBank dicatat otomatis setiap pagi, dari saldo akhir hari sebelumnya. Kalau bank mengubah suku bunganya, buka halaman Dompet, pilih SeaBank, lalu ganti angkanya; suku bunga baru berlaku mulai hari itu. Bank lain yang mencairkan bunga setiap hari bisa diaktifkan dengan cara yang sama.
+
 ## Kalau ada masalah
 
 | Gejala | Yang dilakukan |

@@ -34,7 +34,7 @@ export default async function Halaman({ searchParams }: { searchParams: Promise<
   const perBulan = akhirBulan.map(ringkas).filter((x) => !x.kosong);
   const sekarang = ringkas(kini).total;
   const baris = (d: (typeof aktif)[number] | (typeof arsip)[number]) => <><span><span className="kunci" style={{ "--w": d.warna } as React.CSSProperties}><strong>{d.name}</strong>{d.porsi !== null && <span className="pudar kecil">{tulisPorsi(d.porsi)}</span>}</span>
-    {!lampau && <span className="pudar kecil" style={{ display: "block" }}>{d.aliases.length ? `Dikenali dari: ${d.aliases.join(", ")}` : "Belum ada nama lain"}{!d.balance_set_at && ". Saldo belum diatur"}</span>}</span>
+    {!lampau && <span className="pudar kecil" style={{ display: "block" }}>{d.aliases.length ? `Dikenali dari: ${d.aliases.join(", ")}` : "Belum ada nama lain"}{!d.balance_set_at && ". Saldo belum diatur"}{d.interest && `. Bunga otomatis ${String(d.interest.rate).replace(".", ",")}% per tahun`}</span>}</span>
     <span className={`uang ${d.balance < 0 ? "lewat" : ""}`}>{rupiah(d.balance)}</span></>;
 
   return <>

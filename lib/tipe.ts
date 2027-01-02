@@ -1,4 +1,6 @@
-export interface Dompet { id: number; name: string; opening_balance: number; aliases: string[]; sort: number; archived: boolean; balance: number; balance_set_at: string | null }
+export interface Dompet { id: number; name: string; opening_balance: number; aliases: string[]; sort: number; archived: boolean; balance: number; balance_set_at: string | null; interest: AturanBunga | null }
+/** Persen per tahun. highRate berlaku untuk saldo mulai highFrom. */
+export interface AturanBunga { rate: number; highRate?: number | null; highFrom?: number | null; from: string }
 export interface Kategori { id: number; name: string; kind: "expense" | "income"; keywords: string[]; monthly_limit: number | null; sort: number }
 export interface ItemStruk { name: string; qty: number; lineTotal: number; ownTotal?: number }
 export interface RincianStruk {
